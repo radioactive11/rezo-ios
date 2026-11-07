@@ -10,6 +10,9 @@ enum AppConfig {
     // The live rezo-srv, which accepts sign-ins from that Clerk instance.
     static let apiBaseURL = URL(string: "https://api.rezonance.in")!
 
+    // The website, for links people share (rezonance.in/track/…).
+    static let siteURL = URL(string: "https://rezonance.in")!
+
     // The legal pages don't exist yet (rezo-web's landing links hide them too). Set these and the
     // login screen's "Terms" and "Privacy Policy" turn into links.
     static let termsURL: URL? = nil

@@ -42,6 +42,13 @@ final class HomeModel {
     // The chart's name, or the selected artist's.
     var songsTitle: String { selectedArtist == nil ? "Trending" : "Top songs" }
 
+    // Where the songs play from, as the full player says ("Top 100: Global", "Top songs · SZA").
+    var listName: String {
+        if let selectedArtist { return "Top songs · \(selectedArtist.title)" }
+        if let name = trending?.songsChartName, !name.isEmpty { return name }
+        return "Top songs"
+    }
+
     // Genres with a chart get a tile (that leaves out "Music", the whole catalogue).
     var genreTiles: [Genre] { (genres ?? []).filter { $0.image?.isEmpty == false } }
 
@@ -56,7 +63,7 @@ final class HomeModel {
         }
         guard let trending else { return .message("Charts aren’t available right now. Try again in a bit.") }
         let songs = (trending.songs ?? []).prefix(Self.listEnd).enumerated().map { i, song in
-            RankedSong(id: song.amId, title: song.name, artist: song.artistName, image: song.image, rank: i + 1)
+            RankedSong(track: Track(song), rank: i + 1)
         }
         return .list(songs)
     }
@@ -106,7 +113,7 @@ final class HomeModel {
                 var seen = Set<String>()
                 let unique = (found ?? []).filter { seen.insert($0.amId).inserted }
                 topSongs[artist.id] = .loaded(unique.enumerated().map { i, song in
-                    RankedSong(id: song.amId, title: song.name, artist: song.artistName, image: song.image, rank: i + 1)
+                    RankedSong(track: Track(song, artistId: artist.amId), rank: i + 1)
                 })
             } catch {
                 topSongs[artist.id] = .failed

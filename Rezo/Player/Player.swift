@@ -1,0 +1,506 @@
+import AVFoundation
+import Combine
+import MediaPlayer
+import Observation
+import UIKit
+
+// The app's one music player (rezo-web's PlayerProvider). Audio: the song's own stream link when
+// the API gave one (top songs), otherwise GET /api/v1/tracks/stream, falling back to the 30-second
+// preview if the stream fails. Stream links run out after about 12 hours, so a failing stream
+// first gets a fresh link (at most twice). What plays next: PlayQueue.
+// It keeps playing in the background and shows on the lock screen and in Control Center, whose
+// buttons control it.
+@Observable
+final class Player {
+    enum Status {
+        case idle
+        case loading
+        case playing
+        case paused
+        case failed
+    }
+
+    private(set) var status = Status.idle
+    private(set) var queue = PlayQueue()
+    // Shown instead of the artist when the song can't play.
+    private(set) var error: String?
+    // Playing Apple's 30-second preview because the full stream failed.
+    private(set) var onPreview = false
+    private(set) var elapsedSec = 0.0
+    private(set) var durationSec = 0.0
+    // Autoplay is looking for similar music.
+    private(set) var findingMore = false
+
+    // Short messages for the person listening ("That's the end of the list"); the app shows
+    // them as toasts.
+    @ObservationIgnored var onNotice: (String) -> Void = { _ in }
+
+    var track: Track? { queue.nowPlaying?.track }
+    var isPlaying: Bool { status == .playing }
+    // 0–1 through the song.
+    var progress: Double { durationSec > 0 ? min(elapsedSec / durationSec, 1) : 0 }
+
+    private static let playFailed = "We couldn’t play this song."
+    // Fresh stream links one song may ask for before falling back, so a file that's broken
+    // partway can't keep asking.
+    private static let maxRefreshes = 2
+
+    @ObservationIgnored private let player = AVPlayer()
+    // Bumped by every start(); a slower, older start() gives up when it sees a newer one.
+    @ObservationIgnored private var request = 0
+    // Bumped whenever the user picks something, so a pending autoplay search is dropped.
+    @ObservationIgnored private var autoplayRequest = 0
+    // True while a stream link is being fetched (the audio is stopped, but it isn't "paused").
+    @ObservationIgnored private var fetching = false
+    // The song whose full stream is loaded (nil on a preview), and how many fresh links it has had.
+    @ObservationIgnored private var stream: (amId: String, refreshes: Int)?
+    // The preview to fall back to if the stream fails.
+    @ObservationIgnored private var fallback: URL?
+    @ObservationIgnored private var resumeAfterInterruption = false
+    @ObservationIgnored private var itemObservers: Set<AnyCancellable> = []
+    @ObservationIgnored private var observers: Set<AnyCancellable> = []
+    @ObservationIgnored private var timeObserver: Any?
+    // The lock screen's cover, for the song whose image link it came from.
+    @ObservationIgnored private var artwork: (image: String, art: MPMediaItemArtwork)?
+    @ObservationIgnored private var artworkLoading: String?
+
+    init() {
+        timeObserver = player.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
+            queue: .main
+        ) { [weak self] time in
+            MainActor.assumeIsolated { self?.tick(time) }
+        }
+        player.publisher(for: \.timeControlStatus)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] status in self?.timeControlChanged(status) }
+            .store(in: &observers)
+        NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] note in self?.interrupted(note) }
+            .store(in: &observers)
+        RemoteCommands.install(for: self)
+    }
+
+    // MARK: - Controls
+
+    // Plays `tracks[index]`, then the rest of the list. `name` says where it's playing from.
+    // Tapping the song that's on pauses or resumes it.
+    func play(_ tracks: [Track], at index: Int, from name: String) {
+        guard tracks.indices.contains(index) else { return }
+        if track?.id == tracks[index].id {
+            toggle()
+            return
+        }
+        play(queue.play(from: tracks, at: index, name: name))
+    }
+
+    // How far into the song it is right now, read straight from the audio (smoother than
+    // `elapsedSec`, for lyrics that follow along frame by frame).
+    func currentTime() -> Double {
+        let seconds = player.currentTime().seconds
+        return seconds.isFinite && !fetching ? max(seconds, 0) : elapsedSec
+    }
+
+    func toggle() {
+        switch status {
+        case .playing: pause()
+        case .loading: break
+        case .idle, .paused, .failed: resume()
+        }
+    }
+
+    func resume() {
+        guard let track else { return }
+        if status == .failed || player.currentItem == nil {
+            start(track)
+            return
+        }
+        activateSession()
+        player.play()
+    }
+
+    func pause() {
+        player.pause()
+    }
+
+    func next() {
+        switch queue.advance() {
+        case .play(let item): play(item)
+        case .restart: restart()
+        case .needsAutoplay: runAutoplay()
+        case .end: onNotice("That’s the end of the list")
+        }
+    }
+
+    // The song finished: on to the next one. At the very end it goes back to the start of this
+    // one, paused, so Play plays it again.
+    private func songEnded() {
+        switch queue.advance() {
+        case .play(let item): play(item)
+        case .restart: restart()
+        case .needsAutoplay: runAutoplay()
+        case .end:
+            player.pause()
+            seek(to: 0)
+        }
+    }
+
+    func previous() {
+        guard let step = queue.goBack(elapsedSec: elapsedSec) else { return }
+        if step.restart {
+            restart()
+        } else {
+            play(step.item)
+        }
+    }
+
+    // MARK: - The queue
+
+    // Tapping a song in "In your queue".
+    func jump(toQueued id: UUID) {
+        if let item = queue.jumpToQueued(id) { play(item) }
+    }
+
+    // Tapping a song in "Next from".
+    func jump(toRemaining id: UUID) {
+        if let item = queue.jumpToRemaining(id) { play(item) }
+    }
+
+    // "Play next": first in the user's queue. With nothing playing, it just plays.
+    func playNext(_ track: Track) {
+        guard self.track != nil else {
+            play([track], at: 0, from: "")
+            return
+        }
+        queue.addNext(track)
+        onNotice("Playing next")
+    }
+
+    // "Add to queue": last in the user's queue. With nothing playing, it just plays.
+    func addToQueue(_ track: Track) {
+        guard self.track != nil else {
+            play([track], at: 0, from: "")
+            return
+        }
+        queue.add(track)
+        onNotice("Added to queue")
+    }
+
+    func promote(_ id: UUID) { queue.promote(id) }
+    func removeQueued(_ id: UUID) { queue.removeQueued(id) }
+    func moveQueued(from source: IndexSet, to destination: Int) { queue.moveQueued(from: source, to: destination) }
+    func clearQueued() { queue.clearQueued() }
+    func toggleShuffle() { queue.shuffle.toggle() }
+    func cycleRepeat() { queue.cycleRepeat() }
+    func setAutoplay(_ on: Bool) { queue.autoplay = on }
+
+    private func play(_ item: PlayQueue.Item) {
+        autoplayRequest += 1
+        findingMore = false
+        start(item.track)
+    }
+
+    // The current song from the top.
+    private func restart() {
+        guard let track else { return }
+        if player.currentItem == nil || status == .failed {
+            start(track)
+            return
+        }
+        seek(to: 0)
+        resume()
+    }
+
+    // The queue ran out: look for similar music, then keep going.
+    private func runAutoplay() {
+        guard let last = track else { return }
+        autoplayRequest += 1
+        let request = autoplayRequest
+        findingMore = true
+        let played = Set((queue.history.map(\.track) + [last]).map(\.id))
+        Task {
+            let found = try? await Autoplay.findTracks(after: last, skipping: played)
+            guard request == autoplayRequest else { return }
+            findingMore = false
+            guard let found else {
+                onNotice("That’s the end of the list")
+                return
+            }
+            queue.continueWith(found.tracks, name: found.name)
+            next()
+        }
+    }
+
+    func seek(to seconds: Double) {
+        let target = max(0, durationSec > 0 ? min(seconds, durationSec) : seconds)
+        elapsedSec = target
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        updateNowPlaying()
+    }
+
+    // Stops and forgets everything (on log out).
+    func stop() {
+        request += 1
+        autoplayRequest += 1
+        findingMore = false
+        fetching = false
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        itemObservers.removeAll()
+        queue.clear()
+        status = .idle
+        error = nil
+        onPreview = false
+        elapsedSec = 0
+        durationSec = 0
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    // MARK: - Loading
+
+    // Loads and plays `track` from the start.
+    private func start(_ track: Track) {
+        request += 1
+        let request = request
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        itemObservers.removeAll()
+        stream = nil
+        fallback = nil
+        error = nil
+        onPreview = false
+        elapsedSec = 0
+        durationSec = track.durationSec ?? 0
+        status = .loading
+        fetching = true
+        updateNowPlaying()
+
+        Task {
+            var url = track.streamURL
+            var fullSong = true
+            if url == nil {
+                do {
+                    url = try await API.streamURL(for: track.id)
+                } catch {
+                    url = track.previewURL
+                    fullSong = false
+                }
+            }
+            guard request == self.request else { return }
+            fetching = false
+            guard let url else {
+                fail()
+                return
+            }
+            if fullSong {
+                stream = (track.id, 0)
+                fallback = track.previewURL
+            }
+            onPreview = !fullSong
+            load(url, at: 0)
+        }
+    }
+
+    private func load(_ url: URL, at seconds: Double) {
+        let item = AVPlayerItem(url: url)
+        itemObservers.removeAll()
+        item.publisher(for: \.status)
+            .filter { $0 == .failed }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.streamFailed() }
+            .store(in: &itemObservers)
+        NotificationCenter.default.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification, object: item)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.streamFailed() }
+            .store(in: &itemObservers)
+        NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.songEnded() }
+            .store(in: &itemObservers)
+
+        player.replaceCurrentItem(with: item)
+        if seconds > 0 {
+            player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
+        }
+        activateSession()
+        player.play()
+    }
+
+    // The audio can't play: get a fresh link and carry on from the same spot, else try the
+    // preview, else say so.
+    private func streamFailed() {
+        // One failure can be reported twice; handle it once.
+        itemObservers.removeAll()
+        guard var current = stream, current.refreshes < Self.maxRefreshes else {
+            usePreviewOrFail()
+            return
+        }
+        current.refreshes += 1
+        stream = current
+        let at = elapsedSec
+        let request = request
+        status = .loading
+        fetching = true
+        Task {
+            do {
+                let url = try await API.streamURL(for: current.amId, fresh: true)
+                guard request == self.request else { return }
+                fetching = false
+                load(url, at: at)
+            } catch {
+                guard request == self.request else { return }
+                fetching = false
+                usePreviewOrFail()
+            }
+        }
+    }
+
+    private func usePreviewOrFail() {
+        stream = nil
+        guard let preview = fallback else {
+            fail()
+            return
+        }
+        fallback = nil
+        onPreview = true
+        load(preview, at: 0)
+    }
+
+    private func fail() {
+        player.pause()
+        status = .failed
+        error = Self.playFailed
+        updateNowPlaying()
+    }
+
+    // Music keeps playing with the screen locked, and stops other apps' audio.
+    private func activateSession() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default, policy: .longFormAudio)
+        try? session.setActive(true)
+    }
+
+    // MARK: - Following the audio
+
+    private func tick(_ time: CMTime) {
+        if time.seconds.isFinite, !fetching {
+            elapsedSec = max(time.seconds, 0)
+        }
+        if let length = player.currentItem?.duration.seconds, length.isFinite, length > 0, abs(length - durationSec) > 0.5 {
+            durationSec = length
+            updateNowPlaying()
+        }
+    }
+
+    private func timeControlChanged(_ value: AVPlayer.TimeControlStatus) {
+        guard track != nil, status != .failed else { return }
+        switch value {
+        case .playing: status = .playing
+        case .waitingToPlayAtSpecifiedRate: status = .loading
+        case .paused: if !fetching { status = .paused }
+        @unknown default: break
+        }
+        updateNowPlaying()
+    }
+
+    // A phone call or an alarm pauses the music; it picks up again afterwards if it was playing.
+    private func interrupted(_ note: Notification) {
+        guard let info = note.userInfo,
+              let rawType = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: rawType)
+        else { return }
+        switch type {
+        case .began:
+            resumeAfterInterruption = status == .playing || status == .loading
+        case .ended:
+            let rawOptions = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            if resumeAfterInterruption, AVAudioSession.InterruptionOptions(rawValue: rawOptions).contains(.shouldResume) {
+                resume()
+            }
+            resumeAfterInterruption = false
+        @unknown default:
+            break
+        }
+    }
+
+    // MARK: - Lock screen
+
+    private func updateNowPlaying() {
+        guard let track else {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            return
+        }
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: track.title,
+            MPMediaItemPropertyArtist: track.artist,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsedSec,
+            MPNowPlayingInfoPropertyPlaybackRate: status == .playing ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
+        ]
+        if durationSec > 0 {
+            info[MPMediaItemPropertyPlaybackDuration] = durationSec
+        }
+        if let artwork, artwork.image == track.image {
+            info[MPMediaItemPropertyArtwork] = artwork.art
+        } else {
+            loadArtwork(for: track)
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    private func loadArtwork(for track: Track) {
+        let image = track.image
+        guard artworkLoading != image, let url = Artwork.url(image, pixels: 600) else { return }
+        artworkLoading = image
+        Task {
+            defer { if artworkLoading == image { artworkLoading = nil } }
+            guard let (data, _) = try? await URLSession.shared.data(from: url),
+                  let picture = UIImage(data: data)
+            else { return }
+            artwork = (image, Self.lockScreenArtwork(picture))
+            if self.track?.image == image { updateNowPlaying() }
+        }
+    }
+
+    // Made outside the main actor: the lock screen asks for the image from a background thread.
+    nonisolated private static func lockScreenArtwork(_ image: UIImage) -> MPMediaItemArtwork {
+        MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+    }
+}
+
+// The lock screen's, Control Center's and headphones' buttons.
+private enum RemoteCommands {
+    static func install(for player: Player) {
+        let center = MPRemoteCommandCenter.shared()
+        handle(center.playCommand) { [weak player] in player?.resume() }
+        handle(center.pauseCommand) { [weak player] in player?.pause() }
+        handle(center.togglePlayPauseCommand) { [weak player] in player?.toggle() }
+        handle(center.nextTrackCommand) { [weak player] in player?.next() }
+        handle(center.previousTrackCommand) { [weak player] in player?.previous() }
+        center.changePlaybackPositionCommand.isEnabled = true
+        handleSeek(center.changePlaybackPositionCommand) { [weak player] seconds in player?.seek(to: seconds) }
+    }
+
+    // iOS may call these from any thread, so they hop to the main actor to act.
+    nonisolated private static func handle(_ command: MPRemoteCommand, _ action: @escaping @MainActor @Sendable () -> Void) {
+        command.isEnabled = true
+        command.addTarget { _ in
+            Task { @MainActor in action() }
+            return .success
+        }
+    }
+
+    nonisolated private static func handleSeek(
+        _ command: MPChangePlaybackPositionCommand,
+        _ action: @escaping @MainActor @Sendable (Double) -> Void
+    ) {
+        command.addTarget { event in
+            guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            let seconds = event.positionTime
+            Task { @MainActor in action(seconds) }
+            return .success
+        }
+    }
+}

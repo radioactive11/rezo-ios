@@ -2,9 +2,11 @@ import ClerkKit
 import SwiftUI
 
 // Shows the login screen to someone signed out, and the app (Home first) to someone signed in.
-// Clerk keeps the session in the Keychain, so a returning user goes straight in.
+// Clerk keeps the session in the Keychain, so a returning user goes straight in. The music player
+// lives here, so it keeps playing across tabs and stops on log out.
 struct RootView: View {
     @Environment(Clerk.self) private var clerk
+    @State private var player = Player()
 
     var body: some View {
         ZStack {
@@ -17,5 +19,9 @@ struct RootView: View {
             }
         }
         .animation(.rezo(0.5), value: clerk.user?.id)
+        .environment(player)
+        .onChange(of: clerk.user?.id) { _, user in
+            if user == nil { player.stop() }
+        }
     }
 }

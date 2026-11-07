@@ -39,19 +39,23 @@ struct ArtistBubble: View {
 }
 
 // Trending (or an artist's top songs): the top three as big swipeable cards, then rows down to #10.
+// `onPlay` gets the song's place in the list.
 struct SongList: View {
     let songs: [RankedSong]
-    let onPlay: (RankedSong) -> Void
+    // The player's song (playing or paused), and whether it's playing.
+    let nowPlaying: String?
+    let playing: Bool
+    let onPlay: (Int) -> Void
 
     var body: some View {
-        let cards = songs.prefix(HomeModel.cardCount)
-        let rows = songs.dropFirst(HomeModel.cardCount)
+        let cards = Array(songs.prefix(HomeModel.cardCount))
+        let rows = Array(songs.dropFirst(HomeModel.cardCount))
 
         VStack(spacing: 10) {
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 12) {
-                    ForEach(cards) { song in
-                        TrendCard(song: song) { onPlay(song) }
+                    ForEach(Array(cards.enumerated()), id: \.element.id) { i, song in
+                        TrendCard(song: song, current: song.id == nowPlaying, playing: playing) { onPlay(i) }
                             // As wide as the screen, less 72pt, so the next card peeks in.
                             .containerRelativeFrame(.horizontal) { width, _ in width - 72 }
                     }
@@ -64,21 +68,34 @@ struct SongList: View {
 
             VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { i, song in
-                    TrendRow(song: song, divider: i < rows.count - 1) { onPlay(song) }
+                    TrendRow(
+                        song: song,
+                        current: song.id == nowPlaying,
+                        playing: playing,
+                        divider: i < rows.count - 1
+                    ) { onPlay(HomeModel.cardCount + i) }
                 }
             }
         }
     }
 }
 
-// One of the top three: full-bleed art, its rank large in the corner, and a play button.
+// What VoiceOver says for a song in the list.
+private func playLabel(_ song: RankedSong, current: Bool, playing: Bool) -> String {
+    "\(current && playing ? "Pause" : "Play") number \(song.rank), \(song.track.title) by \(song.track.artist)"
+}
+
+// One of the top three: full-bleed art, its rank large in the corner, and a play button (pause
+// while it's the song playing).
 private struct TrendCard: View {
     let song: RankedSong
+    let current: Bool
+    let playing: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            RemoteImage(url: Artwork.url(song.image, pixels: 1000), placeholder: Color(hex: 0x18181B))
+            RemoteImage(url: Artwork.url(song.track.image, pixels: 1000), placeholder: Color(hex: 0x18181B))
                 .overlay {
                     LinearGradient(
                         stops: [.init(color: .black.opacity(0.05), location: 0.3), .init(color: .black.opacity(0.8), location: 1)],
@@ -97,21 +114,22 @@ private struct TrendCard: View {
                 .overlay(alignment: .bottom) {
                     HStack(alignment: .bottom, spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(song.title)
+                            Text(song.track.title)
                                 .font(.title2.weight(.bold))
                                 .tracking(-0.7)
-                            Text(song.artist)
+                            Text(song.track.artist)
                                 .font(.subheadline)
                                 .opacity(0.8)
                         }
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
 
-                        Image(systemName: "play.fill")
+                        Image(systemName: current && playing ? "pause.fill" : "play.fill")
                             .font(.system(size: 20))
                             .foregroundStyle(.black)
                             .frame(width: 48, height: 48)
                             .background(.white, in: .circle)
+                            .contentTransition(.symbolEffect(.replace))
                     }
                     .padding(.horizontal, 18)
                     .padding(.bottom, 16)
@@ -121,34 +139,71 @@ private struct TrendCard: View {
                 .clipShape(.rect(cornerRadius: 28))
         }
         .buttonStyle(PressScale())
+        .contextMenu { SongMenu(track: song.track) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Play number \(song.rank), \(song.title) by \(song.artist)")
+        .accessibilityLabel(playLabel(song, current: current, playing: playing))
         .accessibilityAddTraits(.isButton)
     }
 }
 
-// #4 onward: rank, cover, title and artist.
+// Long-press a song: Play next, Add to queue, Share.
+private struct SongMenu: View {
+    let track: Track
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+            player.playNext(track)
+        }
+        Button("Add to queue", systemImage: "text.line.last.and.arrowtriangle.forward") {
+            player.addToQueue(track)
+        }
+        ShareLink(item: track.shareURL, subject: Text(track.title), message: Text("\(track.title) · \(track.artist)")) {
+            Label("Share", systemImage: "square.and.arrow.up")
+        }
+    }
+}
+
+// #4 onward: rank, cover (with moving bars over it while it plays), title and artist. The song
+// that's on is orange.
 private struct TrendRow: View {
     let song: RankedSong
+    let current: Bool
+    let playing: Bool
     let divider: Bool
     let action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Text("\(song.rank)")
                     .font(.body.weight(.bold))
+                    .foregroundStyle(current ? Color.pulse500 : .white)
                     .frame(minWidth: 26)
 
-                RemoteImage(url: Artwork.url(song.image, pixels: 160))
+                RemoteImage(url: Artwork.url(song.track.image, pixels: 160))
                     .frame(width: 52, height: 52)
+                    .overlay {
+                        if current && playing {
+                            ZStack {
+                                Color.black.opacity(0.45)
+                                // Still bars when the system asks for less motion.
+                                Image(systemName: "waveform")
+                                    .font(.system(size: 20, weight: .semibold))
+                                    .symbolEffect(.variableColor.iterative, isActive: !reduceMotion)
+                            }
+                        }
+                    }
                     .clipShape(.rect(cornerRadius: 12))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(song.title)
+                    Text(song.track.title)
                         .font(.body.weight(.semibold))
                         .tracking(-0.17)
-                    Text(song.artist)
+                        .foregroundStyle(current ? Color.pulse500 : .white)
+                    Text(song.track.artist)
                         .font(.subheadline)
                         .foregroundStyle(.gray400)
                 }
@@ -166,8 +221,9 @@ private struct TrendRow: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white)
+        .contextMenu { SongMenu(track: song.track) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Play number \(song.rank), \(song.title) by \(song.artist)")
+        .accessibilityLabel(playLabel(song, current: current, playing: playing))
         .accessibilityAddTraits(.isButton)
     }
 }

@@ -1,5 +1,3 @@
-import AVFoundation
-import Combine
 import SwiftUI
 
 // A cover, filled with the album's main colour while it loads.
@@ -67,7 +65,8 @@ struct LiveCover: View {
                     .overlay { light }
                     .overlay {
                         if let url = record.motionURL {
-                            MotionArtwork(url: url)
+                            // No Rezo music plays here, so music from other apps carries on.
+                            MotionArtwork(url: url, playing: true, mixesWithOthers: true)
                                 .frame(width: size, height: size)
                         }
                     }
@@ -105,78 +104,4 @@ private struct Push {
     var scale = 1.03
     var x = 0.0
     var y = 0.0
-}
-
-// The album's motion artwork: a short, muted, looping video over the cover. It stays invisible
-// until its first frame is ready, then fades in, so a slow or failed load just shows the cover.
-private struct MotionArtwork: UIViewRepresentable {
-    let url: URL
-
-    func makeUIView(context: Context) -> LoopingVideoView {
-        LoopingVideoView(url: url)
-    }
-
-    func updateUIView(_ view: LoopingVideoView, context: Context) {}
-
-    static func dismantleUIView(_ view: LoopingVideoView, coordinator: ()) {
-        view.stop()
-    }
-}
-
-private final class LoopingVideoView: UIView {
-    override static var layerClass: AnyClass { AVPlayerLayer.self }
-
-    private var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
-    private let player: AVPlayer
-    private var observers: Set<AnyCancellable> = []
-
-    init(url: URL) {
-        // "Ambient" mixes with other apps' audio, so this silent video never stops music that's
-        // already playing.
-        try? AVAudioSession.sharedInstance().setCategory(.ambient)
-
-        player = AVPlayer(url: url)
-        player.isMuted = true
-        player.preventsDisplaySleepDuringVideoPlayback = false
-        super.init(frame: .zero)
-
-        playerLayer.player = player
-        playerLayer.videoGravity = .resizeAspectFill
-        playerLayer.opacity = 0
-
-        playerLayer.publisher(for: \.isReadyForDisplay)
-            .filter { $0 }
-            .first()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.fadeIn() }
-            .store(in: &observers)
-
-        NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.player.seek(to: .zero)
-                self?.player.play()
-            }
-            .store(in: &observers)
-
-        player.play()
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not used")
-    }
-
-    func stop() {
-        player.pause()
-        observers.removeAll()
-    }
-
-    private func fadeIn() {
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0
-        fade.toValue = 1
-        fade.duration = 0.6
-        playerLayer.add(fade, forKey: "fade")
-        playerLayer.opacity = 1
-    }
 }

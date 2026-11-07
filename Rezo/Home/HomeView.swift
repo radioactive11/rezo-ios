@@ -7,6 +7,7 @@ import SwiftUI
 struct HomeView: View {
     @State private var model = HomeModel()
     @Environment(Toaster.self) private var toaster
+    @Environment(Player.self) private var player
 
     var body: some View {
         ScrollView {
@@ -131,7 +132,11 @@ struct HomeView: View {
                     .foregroundStyle(.gray400)
                     .padding(.horizontal, 20)
             case .list(let songs):
-                SongList(songs: songs) { _ in toaster.show("Playing songs is coming soon") }
+                // Playing a song queues the rest of the list after it. Tapping the song that's on
+                // pauses or resumes it.
+                SongList(songs: songs, nowPlaying: player.track?.id, playing: player.isPlaying) { index in
+                    player.play(songs.map(\.track), at: index, from: model.listName)
+                }
                     // The new list fades and rises in.
                     .id(model.selectedArtist?.id ?? "trending")
                     .transition(.opacity.combined(with: .offset(y: 10)))

@@ -24,7 +24,13 @@ nonisolated struct TrendingSong: Decodable {
     let amId: String
     let name: String
     let artistName: String
+    let artistId: String?
+    let albumId: String?
     let image: String
+    // Apple's 30-second preview; used if the full stream fails.
+    let previewUrl: String?
+    // Length in milliseconds, e.g. 217625.
+    let durationMs: Int?
 }
 
 // GET /api/v1/artists/top-songs?am_id=… (one item).
@@ -32,8 +38,12 @@ nonisolated struct TopSong: Decodable {
     let amId: String
     let name: String
     let artistName: String
+    let albumId: String?
     // Album artwork.
     let image: String
+    // Ready to play; no separate /tracks/stream call needed.
+    let streamUrl: String?
+    let durationMs: Int?
 }
 
 // GET /api/v1/genres (one item), sorted by name. `image` is the cover of the genre's #1 album; it's
@@ -46,11 +56,10 @@ nonisolated struct Genre: Decodable, Identifiable {
 
 // A song in Home's lists, whichever list it came from, with its place in that list.
 nonisolated struct RankedSong: Identifiable {
-    let id: String
-    let title: String
-    let artist: String
-    let image: String
+    let track: Track
     let rank: Int
+
+    var id: String { track.id }
 }
 
 // Cover and artist images at a given size. Rezo media links (content.rezonance.in/i/<code>) take

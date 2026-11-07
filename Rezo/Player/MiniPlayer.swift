@@ -1,111 +1,118 @@
 import SwiftUI
 
-// Just above the tab bar once something plays (iOS home handoff; rezo-web's PhoneMiniPlayer): the
-// round cover, title over artist, then previous, play/pause inside a progress ring, next and
-// repeat. Tapping it opens Now Playing. `compact` while the tab bar is shrunk: it shares the row,
-// so only play/pause stays.
+// The mini player (iOS handoff 31c "Vinyl"), just above the tab bar once something plays. The cover
+// is a spinning vinyl disc that stops on pause; the glass behind is tinted with the record's
+// colours; then the title over the artist, and previous / play-pause in a progress ring / next.
+// Tapping it (or swiping it up) opens Now Playing; a long press offers Share. `compact` while the
+// tab bar is shrunk: it shares the bar's row, so just the disc, the title and play/pause stay.
 struct MiniPlayer: View {
     let compact: Bool
     let openFull: () -> Void
 
     @Environment(Player.self) private var player
+    // The height iOS gives the bar. Everything keeps the design's proportions of it (62pt tall,
+    // or 50pt shrunk), so the disc always sits concentric with the bar's rounded left end: the same
+    // space above, below and to the left of it. Shrunk, the ring does the same at the right end.
+    @State private var height: CGFloat = 62
 
     var body: some View {
         if let track = player.track {
-            let size: CGFloat = compact ? 30 : 38
-            HStack(spacing: 10) {
-                RemoteImage(url: Artwork.url(track.image, pixels: 120))
-                    .frame(width: size, height: size)
-                    .clipShape(.circle)
+            let design: CGFloat = compact ? 50 : 62
+            let scale = height / design
+            let discInset = (compact ? 7 : 8) * scale
+            let disc = height - discInset * 2
+            let ring = (compact ? 38 : 42) * scale
+            let trailing = compact ? (height - ring) / 2 : 9 * scale
+
+            HStack(spacing: (compact ? 8 : 10) * scale) {
+                Disc(track: track, size: disc)
 
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
                         Text(track.title)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.system(size: 14, weight: .semibold))
+                            .tracking(-0.14)
                         if player.onPreview { PreviewBadge() }
                     }
-                    if let error = player.error {
-                        Text(error)
-                            .font(.caption)
-                            .foregroundStyle(.danger)
-                    } else {
-                        Text(track.artist)
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.62))
+                    if !compact {
+                        Group {
+                            if let error = player.error {
+                                Text(error).foregroundStyle(.danger)
+                            } else {
+                                Text(track.artist).foregroundStyle(.white.opacity(0.62))
+                            }
+                        }
+                        .font(.system(size: 12.5))
+                        .transition(.opacity)
                     }
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                // The new song's title rises in.
+                // The new song's title and artist rise in.
                 .id(track.id)
-                .transition(.opacity.combined(with: .offset(y: 8)))
+                .transition(.opacity.combined(with: .offset(y: 4)))
 
-                if compact {
-                    PlayRing(size: size)
-                } else {
-                    HStack(spacing: 2) {
-                        MiniButton(systemImage: "backward.fill", label: "Previous") {
-                            Haptics.tap()
-                            player.previous()
-                        }
-                        PlayRing(size: size)
-                            .padding(.horizontal, 2)
-                        MiniButton(systemImage: "forward.fill", label: "Next") {
-                            Haptics.tap()
-                            player.next()
-                        }
-                        MiniButton(
-                            systemImage: player.queue.repeatMode == .one ? "repeat.1" : "repeat",
-                            label: Self.repeatLabel(player.queue.repeatMode),
-                            on: player.queue.repeatMode != .off
-                        ) {
-                            Haptics.select()
-                            player.cycleRepeat()
-                        }
-                    }
+                if !compact {
+                    SkipButton(systemImage: "backward.fill", label: "Previous") { player.previous() }
+                        .transition(.opacity)
+                }
+                ProgressRing(size: ring)
+                if !compact {
+                    SkipButton(systemImage: "forward.fill", label: "Next") { player.next() }
+                        .transition(.opacity)
                 }
             }
+            .padding(.leading, discInset)
+            .padding(.trailing, trailing)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .foregroundStyle(.white)
-            .padding(.horizontal, 8)
-            .contentShape(.rect)
+            .background { TintedGlass(track: track) }
+            .contentShape(.capsule)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .onTapGesture {
                 Haptics.tap()
                 openFull()
             }
-            .animation(.rezo(0.36), value: track.id)
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Now playing: \(track.title) by \(track.artist)")
+            // Swiping it up opens Now Playing too.
+            .gesture(
+                DragGesture(minimumDistance: 12).onEnded { drag in
+                    guard drag.translation.height < -24, abs(drag.translation.height) > abs(drag.translation.width) else { return }
+                    Haptics.tap()
+                    openFull()
+                }
+            )
+            .contextMenu {
+                ShareLink(item: track.shareURL, subject: Text(track.title), message: Text("\(track.title) · \(track.artist)")) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+            }
+            .animation(.rezo(0.44), value: compact)
+            .animation(.rezo(0.38), value: track.id)
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            // VoiceOver reads the bar as one element, with its controls as actions.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(accessibilityDescription(track))
+            .accessibilityAction(.default, openFull)
+            .accessibilityAction(named: player.isPlaying ? "Pause" : "Play") { player.toggle() }
+            .accessibilityAction(named: "Next") { player.next() }
+            .accessibilityAction(named: "Previous") { player.previous() }
             .accessibilityAction(named: "Open player", openFull)
         }
     }
 
-    private static func repeatLabel(_ mode: PlayQueue.Repeat) -> String {
-        switch mode {
-        case .off: "Repeat off"
-        case .all: "Repeat all"
-        case .one: "Repeat one"
+    // "Now playing, Kill Bill by SZA, paused, 0:48 of 2:33".
+    private func accessibilityDescription(_ track: Track) -> String {
+        let state = player.isPlaying ? "playing" : "paused"
+        var description = "Now playing, \(track.title) by \(track.artist), \(state)"
+        if player.durationSec > 0 {
+            description += ", \(Self.time(player.elapsedSec)) of \(Self.time(player.durationSec))"
         }
+        return description
     }
-}
 
-// A small icon button in the mini player. `on` turns it orange (repeat while it's on).
-private struct MiniButton: View {
-    let systemImage: String
-    let label: String
-    var on = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: systemImage.hasPrefix("repeat") ? 15 : 17, weight: .semibold))
-                .foregroundStyle(on ? Color.pulse500 : .white)
-                .frame(width: 32, height: 38)
-                .contentShape(.rect)
-        }
-        .buttonStyle(PressScale())
-        .accessibilityLabel(label)
-        .animation(.rezo(0.2), value: on)
+    private static func time(_ seconds: Double) -> String {
+        let whole = Int(max(seconds, 0))
+        return "\(whole / 60):" + String(format: "%02d", whole % 60)
     }
 }
 
@@ -121,10 +128,98 @@ struct AccessoryMiniPlayer: View {
     }
 }
 
-// Play/pause in a white circle, with how far through the song it is drawn around it.
-struct PlayRing: View {
+// The cover as a vinyl record: fine grooves over it and a dark spindle hole in the middle (which
+// doesn't turn). It spins a full turn every 7 seconds while the music plays and freezes where it
+// is on pause (DiscSpin). A new song's cover fades in. With Reduce Motion, just the round cover.
+private struct Disc: View {
+    let track: Track
+    let size: CGFloat
+
+    @Environment(DiscSpin.self) private var spin
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            TimelineView(.animation(paused: !spin.spinning || reduceMotion)) { context in
+                ZStack {
+                    RemoteImage(url: Artwork.url(track.image, pixels: 150))
+                    if !reduceMotion { Grooves() }
+                }
+                .rotationEffect(.degrees(reduceMotion ? 0 : spin.angle(at: context.date)))
+            }
+            .id(track.id)
+            .transition(.opacity)
+
+            if !reduceMotion {
+                Circle()
+                    .fill(Color(hex: 0x0B0B0C))
+                    .frame(width: size * 0.22, height: size * 0.22)
+                    .background(Circle().fill(.white.opacity(0.35)).padding(-1.5))
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(.circle)
+        .overlay(Circle().strokeBorder(.white.opacity(0.14), lineWidth: 1))
+        .shadow(color: .black.opacity(0.4), radius: 6, y: 4)
+    }
+}
+
+// A record's grooves: a fine dark ring every 3pt, darkening the cover beneath.
+private struct Grooves: View {
+    var body: some View {
+        Canvas { context, size in
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let reach = hypot(size.width, size.height) / 2
+            var radius: CGFloat = 2.75
+            while radius < reach {
+                let ring = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+                context.stroke(Path(ellipseIn: ring), with: .color(.black.opacity(0.14)), lineWidth: 0.5)
+                radius += 3
+            }
+        }
+        .blendMode(.multiply)
+        .allowsHitTesting(false)
+    }
+}
+
+// The bar's "tinted glass": the cover, blurred, deepened and darkened to fill it, then a dark glass
+// layer with a soft highlight along its top-left edge and a fine dark outline. The tint crossfades
+// when the song changes.
+private struct TintedGlass: View {
+    let track: Track
+
+    var body: some View {
+        ZStack {
+            RemoteImage(url: Artwork.url(track.image, pixels: 120))
+                .padding(-30)
+                .blur(radius: 13)
+                .saturation(1.9)
+                // Darkened to 75%, so the white text stays readable over light covers.
+                .overlay(.black.opacity(0.25))
+                .opacity(0.85)
+                .id(track.id)
+                .transition(.opacity)
+            Color(red: 24 / 255, green: 24 / 255, blue: 28 / 255).opacity(0.3)
+            Capsule()
+                .strokeBorder(
+                    LinearGradient(colors: [.white.opacity(0.3), .clear], startPoint: .topLeading, endPoint: .center),
+                    lineWidth: 1
+                )
+            Capsule()
+                .stroke(.black.opacity(0.65), lineWidth: 0.5)
+        }
+        .clipShape(.capsule)
+        .animation(.rezo(0.6), value: track.id)
+        .allowsHitTesting(false)
+    }
+}
+
+// Play/pause inside a thin white ring that fills clockwise from 12 o'clock as the song plays.
+private struct ProgressRing: View {
     let size: CGFloat
     @Environment(Player.self) private var player
+
+    private static let stroke: CGFloat = 2.5
 
     var body: some View {
         Button {
@@ -133,25 +228,95 @@ struct PlayRing: View {
         } label: {
             ZStack {
                 Circle()
-                    .stroke(.white.opacity(0.2), lineWidth: 2)
+                    .stroke(.white.opacity(0.3), lineWidth: Self.stroke)
                 Circle()
                     .trim(from: 0, to: player.progress)
-                    .stroke(.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .stroke(.white, style: StrokeStyle(lineWidth: Self.stroke, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                Circle()
-                    .fill(.white)
-                    .padding(4)
-                PlayerIcon(size: size * 0.38)
-                    .foregroundStyle(.black)
+                    .animation(.linear(duration: 0.25), value: player.progress)
+                icon
             }
+            .padding(Self.stroke / 2)
             .frame(width: size, height: size)
+            .contentShape(.circle)
         }
         .buttonStyle(PressScale())
         .accessibilityLabel(PlayerIcon.label(for: player.status))
     }
+
+    @ViewBuilder
+    private var icon: some View {
+        switch player.status {
+        case .loading:
+            ProgressView().tint(.white).controlSize(.small)
+        case .playing:
+            Image(systemName: "pause.fill").font(.system(size: 18))
+        case .failed:
+            Image(systemName: "arrow.clockwise").font(.system(size: 16, weight: .semibold))
+        case .idle, .paused:
+            // Nudged right so the triangle looks centred.
+            Image(systemName: "play.fill").font(.system(size: 18)).offset(x: 2)
+        }
+    }
 }
 
-// Play, pause, a spinner while loading, or "try again" after a failure.
+// Previous or next: a 20pt icon in a 34pt slot, easy to hit at 44pt.
+private struct SkipButton: View {
+    let systemImage: String
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.tap()
+            action()
+        } label: {
+            Image(systemName: systemImage)
+                .font(.system(size: 20))
+                .frame(width: 34, height: 34)
+                .contentShape(.rect.inset(by: -5))
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel(label)
+    }
+}
+
+// How far the mini player's disc has turned. It keeps the angle between plays, so pausing freezes
+// the disc where it is and playing carries on from there; a new song starts it from 0. Kept by the
+// app shell, so the angle survives the bar resizing.
+@Observable
+final class DiscSpin {
+    // Degrees turned before the current stretch of playing.
+    private var base = 0.0
+    // When the current stretch of playing began (nil while paused).
+    private var since: Date?
+
+    // A full turn every 7 seconds.
+    private static let degreesPerSecond = 360.0 / 7
+
+    var spinning: Bool { since != nil }
+
+    func angle(at date: Date) -> Double {
+        base + (since.map { date.timeIntervalSince($0) } ?? 0) * Self.degreesPerSecond
+    }
+
+    func play() {
+        if since == nil { since = .now }
+    }
+
+    func pause() {
+        base = angle(at: .now)
+        since = nil
+    }
+
+    // A new song: back to 0, spinning if the music is playing.
+    func reset(playing: Bool) {
+        base = 0
+        since = playing ? .now : nil
+    }
+}
+
+// Play, pause, a spinner while loading, or "try again" after a failure (Now Playing's big button).
 struct PlayerIcon: View {
     let size: CGFloat
     @Environment(Player.self) private var player

@@ -8,6 +8,8 @@ struct AppShell: View {
     @Environment(Player.self) private var player
     @State private var toaster = Toaster()
     @State private var showingNowPlaying = false
+    // The mini player's spinning disc, which follows the music.
+    @State private var spin = DiscSpin()
 
     var body: some View {
         ZStack {
@@ -20,6 +22,13 @@ struct AppShell: View {
             }
         }
         .environment(toaster)
+        .environment(spin)
+        .onChange(of: player.isPlaying, initial: true) { _, playing in
+            if playing { spin.play() } else { spin.pause() }
+        }
+        .onChange(of: player.track?.id) { _, _ in
+            spin.reset(playing: player.isPlaying)
+        }
         // Toasts sit above the tab bar (and the mini player), or near the top over Now Playing.
         .overlay(alignment: showingNowPlaying ? .top : .bottom) {
             if let message = toaster.message {
@@ -100,11 +109,13 @@ private struct MiniPlayerSpot: ViewModifier {
         } else {
             content.overlay(alignment: .bottom) {
                 if showing {
+                    // The handoff's own frame: 62pt tall, 16pt in from the sides, 96pt up from the
+                    // bottom of the screen.
                     MiniPlayer(compact: false, openFull: openFull)
-                        .frame(height: 54)
-                        .modifier(GlassCapsule())
+                        .frame(height: 62)
+                        .shadow(color: .black.opacity(0.38), radius: 14, y: 10)
                         .padding(.horizontal, 16)
-                        .padding(.bottom, 58)
+                        .padding(.bottom, 62)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }

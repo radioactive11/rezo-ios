@@ -14,6 +14,7 @@ struct NowPlayingView: View {
 
     @Environment(Player.self) private var player
     @Environment(Toaster.self) private var toaster
+    @Environment(Router.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var lyrics = LyricsState.loading
     // The album's moving cover, when it has one.
@@ -167,6 +168,12 @@ struct NowPlayingView: View {
                         Label("Share song", systemImage: "square.and.arrow.up")
                     }
                 }
+                if let albumId = player.track?.albumId {
+                    Button("Go to album", systemImage: "square.stack") { router.openAlbum(albumId) }
+                }
+                if let artistId = player.track?.artistId {
+                    Button("Go to artist", systemImage: "music.microphone") { router.openArtist(artistId) }
+                }
                 Button("Up next", systemImage: "list.bullet") { showingQueue = true }
             } label: {
                 Image(systemName: "ellipsis")
@@ -190,6 +197,15 @@ struct NowPlayingView: View {
             HStack(spacing: 8) {
                 if let error = player.error {
                     Text(error).foregroundStyle(.danger)
+                } else if let artistId = track.artistId {
+                    // Puts Now Playing away on the way to the artist's page.
+                    Button(track.artist) {
+                        Haptics.tap()
+                        router.openArtist(artistId)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.white.opacity(0.7))
+                    .accessibilityHint("Opens the artist’s page")
                 } else {
                     Text(track.artist).foregroundStyle(.white.opacity(0.7))
                 }

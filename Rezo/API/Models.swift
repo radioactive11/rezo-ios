@@ -3,15 +3,130 @@ import Foundation
 // Shapes from the Rezo music service API (/api/v1), as rezo-web's lib/api types describe them.
 // Only the fields the app uses so far.
 
-// GET /api/v1/artists/following (one item).
+// An artist: GET /api/v1/artists/following and /artists/similar (one item each), and
+// GET /api/v1/artists?am_id=…, which also carries the About details and, once the backend has
+// them cached, the editorial media.
 nonisolated struct Artist: Decodable, Identifiable, Hashable {
     // Apple Music artist id: the identifier used throughout.
     let amId: String
     let title: String
     // Artwork URL. Empty or missing for some artists.
     let image: String?
+    var genreNames: [String]?
+    // Plain text, paragraphs separated by "\n\n".
+    var bio: String?
+    // Hometown, or where a band formed ("West Reading, PA, United States").
+    var origin: String?
+    // Ready to show: a person's birth date ("13 December 1989"), a group's year ("2012").
+    var bornOrFormed: String?
+    // True for bands and duos.
+    var isGroup: Bool?
+    // Apple's editorial media: a looping HLS video, the name as a logo, a wide background image.
+    var editorialVideo: String?
+    var editorialArtwork: String?
+    var editorialHero: String?
 
     var id: String { amId }
+}
+
+// One artist in POST /api/v1/artists/follow's body: only the documented fields.
+nonisolated struct FollowRequest: Encodable {
+    let amId: String
+    let title: String
+    let image: String?
+    let genreNames: [String]?
+
+    init(_ artist: Artist) {
+        amId = artist.amId
+        title = artist.title
+        image = artist.image
+        genreNames = artist.genreNames
+    }
+}
+
+// GET /api/v1/artists/editorial?am_id=… Every field is optional.
+nonisolated struct ArtistEditorial: Decodable {
+    let editorialVideo: String?
+    let editorialArtwork: String?
+    let editorialHero: String?
+}
+
+// POST /api/v1/artists/follow. Empty lists can arrive as null.
+nonisolated struct FollowResult: Decodable {
+    let followed: [Artist]?
+    // Artists the backend couldn't match to its catalogue.
+    let skipped: [Artist]?
+}
+
+// One of an artist's releases (GET /api/v1/artists/albums, one item).
+nonisolated struct ArtistAlbum: Decodable {
+    let amId: String
+    // Apple's title, with " - EP" or " - Single" on the end for those.
+    let title: String
+    let image: String
+    // "YYYY-MM-DD", or just "YYYY".
+    let releaseDate: String?
+    let trackCount: Int?
+    let isSingle: Bool?
+    let recordLabel: String?
+    let genreNames: [String]?
+}
+
+// GET /api/v1/artists/albums?am_id=…&cursor=…: one page (up to 25) of an artist's releases, in
+// Apple's order. `nextCursor` is missing on the last page. The old server sent a plain list.
+nonisolated struct AlbumsPage: Decodable {
+    let albums: [ArtistAlbum]
+    let nextCursor: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case albums, nextCursor
+    }
+
+    init(from decoder: Decoder) throws {
+        // The old server's plain list, which can be null when empty.
+        let single = try decoder.singleValueContainer()
+        if single.decodeNil() {
+            albums = []
+            nextCursor = nil
+            return
+        }
+        if let list = try? single.decode([ArtistAlbum].self) {
+            albums = list
+            nextCursor = nil
+            return
+        }
+        let page = try decoder.container(keyedBy: CodingKeys.self)
+        albums = try page.decodeIfPresent([ArtistAlbum].self, forKey: .albums) ?? []
+        nextCursor = try page.decodeIfPresent(String.self, forKey: .nextCursor)
+    }
+}
+
+// GET /api/v1/albums/tracks?am_id=…: an album with its songs. Genre, release date and label
+// aren't sent (yet); the artist's release list has them.
+nonisolated struct AlbumWithTracks: Decodable {
+    let amId: String
+    // Apple's title, with " - EP" or " - Single" on the end for those.
+    let title: String
+    let artistName: String?
+    let image: String
+    // The moving cover: a looping HLS video.
+    let animImage: String?
+    let tracks: [AlbumTrack]?
+    let releaseDate: String?
+    let recordLabel: String?
+    let isSingle: Bool?
+}
+
+nonisolated struct AlbumTrack: Decodable {
+    let amId: String
+    let name: String
+    // Includes featured artists, as Apple writes it.
+    let artistName: String?
+    let artistId: String?
+    let artistIds: [String]?
+    let durationMs: Int?
+    let trackNumber: Int?
+    let discNumber: Int?
 }
 
 // GET /api/v1/trending. Empty lists can arrive as null.
@@ -39,6 +154,7 @@ nonisolated struct TopSong: Decodable {
     let name: String
     let artistName: String
     let albumId: String?
+    let albumName: String?
     // Album artwork.
     let image: String
     // Ready to play; no separate /tracks/stream call needed.

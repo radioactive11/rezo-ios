@@ -22,15 +22,34 @@ enum API {
         return decoder
     }()
 
-    // GET `path` and decode the JSON body. Each try sends a fresh Clerk token (they last a minute).
+    private static let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        // And back: amId goes out as am_id.
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        return encoder
+    }()
+
+    // GET `path` and decode the JSON body.
     static func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
         var components = URLComponents(url: AppConfig.apiBaseURL.appending(path: path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty { components.queryItems = query }
-        let url = components.url!
+        return try await send(URLRequest(url: components.url!))
+    }
 
+    // POST `body` to `path` as JSON and decode the reply.
+    static func post<T: Decodable>(_ path: String, body: some Encodable) async throws -> T {
+        var request = URLRequest(url: AppConfig.apiBaseURL.appending(path: path))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try encoder.encode(body)
+        return try await send(request)
+    }
+
+    // Sends `base`, signed in. Each try carries a fresh Clerk token (they last a minute).
+    private static func send<T: Decodable>(_ base: URLRequest) async throws -> T {
         var attempt = 0
         while true {
-            var request = URLRequest(url: url)
+            var request = base
             let token = try await Clerk.shared.auth.getToken()
             if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
 

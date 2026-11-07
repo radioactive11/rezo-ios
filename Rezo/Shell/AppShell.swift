@@ -10,6 +10,8 @@ struct AppShell: View {
     @State private var showingNowPlaying = false
     // The mini player's spinning disc, which follows the music.
     @State private var spin = DiscSpin()
+    // The current tab and the pages open in it.
+    @State private var router = Router()
 
     var body: some View {
         ZStack {
@@ -23,6 +25,7 @@ struct AppShell: View {
         }
         .environment(toaster)
         .environment(spin)
+        .environment(router)
         .onChange(of: player.isPlaying, initial: true) { _, playing in
             if playing { spin.play() } else { spin.pause() }
         }
@@ -42,6 +45,7 @@ struct AppShell: View {
         .animation(.rezo(0.3), value: toaster.message)
         .onAppear {
             player.onNotice = { [toaster] message in toaster.show(message) }
+            router.closeNowPlaying = closeNowPlaying
         }
         // Nothing left to show (logged out).
         .onChange(of: player.track == nil) { _, empty in
@@ -50,23 +54,30 @@ struct AppShell: View {
     }
 
     private var tabs: some View {
-        TabView {
-            Tab("Home", systemImage: "house.fill") {
-                NavigationStack {
+        @Bindable var router = router
+        return TabView(selection: $router.tab) {
+            Tab("Home", systemImage: "house.fill", value: AppTab.home) {
+                NavigationStack(path: $router.homePath) {
                     HomeView()
+                        .navigationDestination(for: ArtistRoute.self) { route in
+                            ArtistView(id: route.id)
+                        }
+                        .navigationDestination(for: AlbumRoute.self) { route in
+                            AlbumView(id: route.id)
+                        }
                 }
             }
-            Tab("Explore", systemImage: "safari") {
+            Tab("Explore", systemImage: "safari", value: AppTab.explore) {
                 NavigationStack {
                     ComingSoonView(title: "Explore", systemImage: "safari")
                 }
             }
-            Tab("Library", systemImage: "books.vertical") {
+            Tab("Library", systemImage: "books.vertical", value: AppTab.library) {
                 NavigationStack {
                     ComingSoonView(title: "Library", systemImage: "books.vertical")
                 }
             }
-            Tab(role: .search) {
+            Tab(value: AppTab.search, role: .search) {
                 NavigationStack {
                     ComingSoonView(title: "Search", systemImage: "magnifyingglass")
                 }

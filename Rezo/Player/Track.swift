@@ -13,6 +13,8 @@ nonisolated struct Track: Identifiable, Hashable {
     var artistId: String?
     // The album's Apple Music id, when known: its moving cover comes from GET /api/v1/albums.
     var albumId: String?
+    // The album's name, when known (the artist page shows it under the title).
+    var album: String?
     var streamURL: URL?
     // Apple's 30-second preview, used if the full stream fails.
     var previewURL: URL?
@@ -43,7 +45,22 @@ extension Track {
             image: song.image,
             artistId: artistId,
             albumId: song.albumId,
+            album: song.albumName.flatMap { $0.isEmpty ? nil : $0 },
             streamURL: song.streamUrl.flatMap(URL.init(string:)),
+            durationSec: song.durationMs.map { Double($0) / 1000 }
+        )
+    }
+
+    // A song on an album (its cover, and its own artist when the album credits several).
+    init(_ song: AlbumTrack, in album: AlbumWithTracks) {
+        self.init(
+            id: song.amId,
+            title: song.name,
+            artist: song.artistName.flatMap { $0.isEmpty ? nil : $0 } ?? album.artistName ?? "",
+            image: album.image,
+            artistId: song.artistId ?? song.artistIds?.first,
+            albumId: album.amId,
+            album: Release.plainTitle(album.title),
             durationSec: song.durationMs.map { Double($0) / 1000 }
         )
     }

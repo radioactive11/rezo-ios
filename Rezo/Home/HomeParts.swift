@@ -1,10 +1,13 @@
 import SwiftUI
 
 // An artist in "Your artists": their photo in a circle (an orange ring when picked) and their name.
+// Long-press to open their page.
 struct ArtistBubble: View {
     let artist: Artist
     let selected: Bool
     let action: () -> Void
+
+    @Environment(Router.self) private var router
 
     var body: some View {
         Button(action: action) {
@@ -34,7 +37,13 @@ struct ArtistBubble: View {
             .frame(width: 76)
         }
         .buttonStyle(PressScale())
+        .contextMenu {
+            Button("Go to artist", systemImage: "music.microphone") {
+                router.openArtist(artist.amId)
+            }
+        }
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAction(named: "Go to artist") { router.openArtist(artist.amId) }
     }
 }
 
@@ -143,24 +152,6 @@ private struct TrendCard: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(playLabel(song, current: current, playing: playing))
         .accessibilityAddTraits(.isButton)
-    }
-}
-
-// Long-press a song: Play next, Add to queue, Share.
-private struct SongMenu: View {
-    let track: Track
-    @Environment(Player.self) private var player
-
-    var body: some View {
-        Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-            player.playNext(track)
-        }
-        Button("Add to queue", systemImage: "text.line.last.and.arrowtriangle.forward") {
-            player.addToQueue(track)
-        }
-        ShareLink(item: track.shareURL, subject: Text(track.title), message: Text("\(track.title) · \(track.artist)")) {
-            Label("Share", systemImage: "square.and.arrow.up")
-        }
     }
 }
 

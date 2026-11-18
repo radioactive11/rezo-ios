@@ -7,5 +7,9 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<!-- Lets the app's own animations (like the lyrics) run at 120 frames a second on ProMotion
+	     screens, as smooth as scrolling. Without it, iPhone caps them at 60. -->
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
 </dict>
 </plist>

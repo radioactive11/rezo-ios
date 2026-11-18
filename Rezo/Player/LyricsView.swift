@@ -1,158 +1,181 @@
 import SwiftUI
 
-// Time-synced lyrics over the Now Playing cover, animated the way Better Lyrics (braccato, the
-// lyrics engine rezo-web's desktop player uses) does it: words and syllables, not letters. Each sits
-// at 30% white until it's sung, then a soft-edged white sweep crosses it over its own duration,
-// with a glow that blooms and fades, a small stretch-and-settle, and a wave lifting through its
-// letters. Each line is laid out as plain text, exactly as written; the animation is only drawn
-// over it, so a line wraps the same whether it's being sung or not.
-// The sung line is full size and the others 95%; a line fades back to dim half a second after it
-// ends. The sung line stays about a third of the way down. When the song moves on, each line
-// glides to its new place on its own, the ones further down a touch later, so the lyrics flow up
-// rather than jump as a block; lines due within 0.54s of each other move together, in one glide.
+// Time-synced lyrics over the Now Playing cover, moving the way Better Lyrics (braccato, the lyrics
+// engine rezo-web's desktop player uses) moves them. The numbers come from its source.
+//
+// Scrolling: the lyrics start moving half a second before a line is due, so it has arrived by the
+// time it's sung. The list jumps to its new place at once, with every line drawn held back where
+// it was; then each line glides into place along one curve that starts slowly, rushes, and settles.
+// Lines further from the sung one take a little longer, so the lyrics flow rather than move as a
+// block. A move that starts before the last one has finished is added on top of it rather than
+// replacing it, so nothing ever jumps. Lines due within 0.54s of each other move together, and the
+// view aims at the middle of the lines being sung, 37% of the way down.
+//
+// Each line: words and syllables (not letters) sit at 30% white until they're sung, then a
+// soft-edged white sweep crosses each one over its own duration, with a glow that blooms and fades,
+// a small stretch-and-settle, and a wave lifting through its letters. The sung line is full size,
+// the others 95%. All of it is worked out from the song's time on every frame and only drawn, so a
+// line wraps the same whether it's being sung or not.
+//
 // Tapping a line jumps to it. Scrolling pauses the following; it picks up again 3.5s after the
 // scrolling stops, or on "Back to now".
 struct LyricsView: View {
-    let lines: [LyricLine]
+    private let lines: [LyricLine]
     private let karaoke: [KaraokeLine]
+    // Each line's text, built once.
+    private let texts: [Text]
     private let rows: [LyricRow]
-    // For each line, the first line of the group it scrolls with.
-    private let groupStart: [Int]
+    private let times: RowTimes
+    // When each line stops being the one sung.
+    private let stops: [Double]
+    // How far ahead of the audio the lyrics run, which reads as in time (Better Lyrics' timing
+    // offset): more for word-timed songs.
+    private let leadMs: Double
 
     @Environment(Player.self) private var player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    // Better Lyrics: lines starting within this long of the first in a group move with it.
-    private static let groupWithinMs = 540.0
+    @State private var position = ScrollPosition(edge: .top)
+    @State private var scrolled = ScrolledTo()
+    @State private var viewportHeight: CGFloat = 0
+    // Where each row is laid out in the list (not where it's drawn mid-glide).
+    @State private var rowFrames: [CGRect?]
+    @State private var glides: [Glide] = []
+    // The list has been scrolled to the right line for the first time.
+    @State private var placed = false
+    @State private var following = true
+    @State private var resumeTask: Task<Void, Never>?
+
+    private static let lineGap: CGFloat = 28
+    // The lines being sung sit with their middle this far down the frame.
+    private static let anchor = 0.37
+    // The faded top and bottom edges, which a line being sung stays out of.
+    private static let fadedTop = 0.14
+    private static let fadedBottom = 0.2
+    // Better Lyrics: the lyrics move this long before a line is due…
+    private static let scrollEarlyMs = 500.0
+    // …and a line this close to its end gives way to the ones coming.
+    private static let endingMs = 500.0
+    // A line starts redrawing every frame this long before it's sung, so it's never late.
+    private static let liveEarlyMs = 300.0
+    private static let resumeAfter: Duration = .milliseconds(3500)
+    // Further than this many screens and the list scrolls there (after a seek) instead of gliding.
+    private static let longestGlide = 1.5
+    private static let longScroll = Animation.smooth(duration: 0.6)
 
     init(lines: [LyricLine]) {
         self.lines = lines
         karaoke = lines.map(KaraokeLine.init)
+        texts = karaoke.map(\.text)
         rows = LyricRow.rows(of: lines)
-        var starts: [Int] = []
-        for (i, line) in lines.enumerated() {
-            if let first = starts.last, line.startMs - lines[first].startMs <= Self.groupWithinMs {
-                starts.append(first)
-            } else {
-                starts.append(i)
-            }
-        }
-        groupStart = starts
+        times = RowTimes(rows: rows, lines: lines)
+        stops = Self.stops(of: lines)
+        leadMs = karaoke.map(\.leadMs).max() ?? KaraokeLine.lineTimedLeadMs
+        _rowFrames = State(initialValue: Array(repeating: nil, count: rows.count))
     }
 
     var body: some View {
-        // Which line is current changes a few times a second at most, so the list checks 20 times
-        // a second. The sung line redraws itself every frame (LiveLine). `elapsedSec` catches a
-        // seek while paused.
-        TimelineView(.animation(minimumInterval: 1 / 20, paused: !player.isPlaying)) { _ in
-            let ms = (player.isPlaying ? player.currentTime() : player.elapsedSec) * 1000
-            LyricsList(lines: lines, karaoke: karaoke, rows: rows, groupStart: groupStart, ms: ms) { seconds in
-                Haptics.tap()
-                player.seek(to: seconds)
-            }
+        // Which line is due changes a few times a second at most, so the list checks 30 times a
+        // second; while lines are gliding, every frame. A line being sung redraws itself every
+        // frame (LyricLineView). `elapsedSec` catches a seek while paused.
+        let gliding = !glides.isEmpty
+        TimelineView(.animation(minimumInterval: gliding ? nil : 1.0 / 30, paused: !player.isPlaying && !gliding)) { context in
+            list(ms: songMs, now: context.date.timeIntervalSinceReferenceDate)
         }
     }
-}
 
-private struct LyricsList: View {
-    let lines: [LyricLine]
-    let karaoke: [KaraokeLine]
-    let rows: [LyricRow]
-    let groupStart: [Int]
-    let ms: Double
-    let onSeek: (Double) -> Void
+    private var songMs: Double {
+        (player.isPlaying ? player.currentTime() : player.elapsedSec) * 1000
+    }
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var following = true
-    @State private var resumeTask: Task<Void, Never>?
-    // Where each row's top sits in the list, to work out how far the lines move.
-    @State private var rowTops: [LyricRow: CGFloat] = [:]
-    // How far every line is held back from its new place while it glides there.
-    @State private var shift: CGFloat = 0
-    // The row the lines are gliding towards; the ones below it start later.
-    @State private var glideTarget = 0
-
-    private static let lineGap: CGFloat = 28
-    // The sung line's top stays this far down the frame.
-    private static let anchor = UnitPoint(x: 0, y: 0.35)
-    private static let resumeAfter: Duration = .milliseconds(3500)
-    // How each line glides to its new place, and how much later each line below starts.
-    private static let glide = Animation.spring(duration: 0.75, bounce: 0.1)
-    private static let stagger = 0.035
-    // Further than this and the list just scrolls (after a seek), rather than every line gliding.
-    private static let longestGlide: CGFloat = 900
-
-    var body: some View {
+    private func list(ms: Double, now: Double) -> some View {
         let moment = LyricMoment.at(ms + KaraokeLine.lineTimedLeadMs, in: lines)
-        let current = LyricRow.current(moment)
-        let target = scrollTarget(current)
+        let scrollMs = ms + leadMs + Self.scrollEarlyMs
+        let group = times.group(at: scrollMs)
+        let measured = viewportHeight > 0 && !rowFrames.contains(nil)
+        let settled = glides.allSatisfy { now - $0.start >= Glide.longest }
 
-        ScrollViewReader { scroller in
-            ScrollView {
-                VStack(alignment: .leading, spacing: Self.lineGap) {
-                    ForEach(Array(rows.enumerated()), id: \.element) { position, row in
-                        rowView(row, moment: moment, current: current)
-                            .offset(y: shift)
-                            .animation(reduceMotion ? nil : Self.glide.delay(delay(position)), value: shift)
-                            .onGeometryChange(for: CGFloat.self) { geometry in
-                                geometry.frame(in: .named(LyricRow.space)).minY
-                            } action: { top in
-                                rowTops[row] = top
+        return ScrollView {
+            VStack(alignment: .leading, spacing: Self.lineGap) {
+                ForEach(rows.indices, id: \.self) { index in
+                    row(index, ms: ms, moment: moment)
+                        .offset(y: glides.reduce(CGFloat(0)) { $0 + $1.offset(of: index, at: now) })
+                        // A background stays where the row is laid out, whatever its offset.
+                        .background {
+                            Color.clear.onGeometryChange(for: CGRect.self) { geometry in
+                                geometry.frame(in: .named(LyricRow.space))
+                            } action: { frame in
+                                if rowFrames.indices.contains(index) { rowFrames[index] = frame }
                             }
-                            .id(row)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .coordinateSpace(.named(LyricRow.space))
-                // Room to bring the first and last lines to the anchor.
-                .padding(.vertical, 220)
-            }
-            .scrollIndicators(.hidden)
-            .mask {
-                LinearGradient(
-                    stops: [
-                        .init(color: .clear, location: 0),
-                        .init(color: .black, location: 0.14),
-                        .init(color: .black, location: 0.8),
-                        .init(color: .clear, location: 1),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-            .onScrollPhaseChange { _, phase in
-                if phase == .interacting {
-                    following = false
-                    resumeTask?.cancel()
-                    // Under a finger, the lines sit in their real places.
-                    if shift != 0 { withTransaction(Self.instant) { shift = 0 } }
-                } else if phase == .idle, !following {
-                    resumeTask?.cancel()
-                    resumeTask = Task {
-                        try? await Task.sleep(for: Self.resumeAfter)
-                        if !Task.isCancelled { following = true }
-                    }
+                        }
                 }
             }
-            .onChange(of: target, initial: true) { old, new in
-                follow(from: old, to: new, scroller: scroller)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .coordinateSpace(.named(LyricRow.space))
+            // Room to bring the first and last lines to the anchor.
+            .padding(.top, viewportHeight * Self.anchor)
+            .padding(.bottom, viewportHeight * (1 - Self.anchor))
+        }
+        .scrollPosition($position)
+        .scrollIndicators(.hidden)
+        .mask {
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .black, location: Self.fadedTop),
+                    .init(color: .black, location: 1 - Self.fadedBottom),
+                    .init(color: .clear, location: 1),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
+            ScrollMetrics(top: geometry.contentOffset.y + geometry.contentInsets.top, height: geometry.containerSize.height)
+        } action: { _, metrics in
+            scrolled.top = metrics.top
+            if metrics.height != viewportHeight { viewportHeight = metrics.height }
+        }
+        .onScrollPhaseChange { _, phase in
+            switch phase {
+            case .interacting:
+                following = false
+                resumeTask?.cancel()
+                // Under a finger, the lines sit in their real places.
+                if !glides.isEmpty { withTransaction(Self.instant) { glides.removeAll() } }
+            case .idle where !following:
+                resumeTask?.cancel()
+                resumeTask = Task {
+                    try? await Task.sleep(for: Self.resumeAfter)
+                    if !Task.isCancelled { resume() }
+                }
+            default:
+                break
             }
-            .onChange(of: following) { _, on in
-                guard on, let target else { return }
-                withAnimation(Self.glide) { scroller.scrollTo(target, anchor: Self.anchor) }
-            }
-            .overlay(alignment: .bottom) {
+        }
+        // Opening the lyrics starts at the right line, without moving.
+        .onChange(of: measured) { _, ready in
+            guard ready, !placed, let target = target(at: scrollMs) else { return }
+            placed = true
+            move(to: target, glide: false)
+        }
+        .onChange(of: group) {
+            follow(scrollMs: scrollMs)
+        }
+        .onChange(of: settled) { _, done in
+            if done, !glides.isEmpty { glides.removeAll() }
+        }
+        .overlay(alignment: .bottom) {
+            ZStack {
                 if !following {
-                    Button("Back to now") {
-                        resumeTask?.cancel()
-                        following = true
-                    }
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .frame(height: 32)
-                    .modifier(GlassCapsule())
-                    .padding(.bottom, 4)
-                    .transition(.opacity.combined(with: .offset(y: 6)))
+                    Button("Back to now", action: resume)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .frame(height: 32)
+                        .modifier(GlassCapsule())
+                        .padding(.bottom, 4)
+                        .transition(.opacity.combined(with: .offset(y: 6)))
                 }
             }
             .animation(.rezo(0.24), value: following)
@@ -160,88 +183,123 @@ private struct LyricsList: View {
     }
 
     @ViewBuilder
-    private func rowView(_ row: LyricRow, moment: LyricMoment, current: LyricRow?) -> some View {
-        switch row {
-        case .line(let index):
+    private func row(_ index: Int, ms: Double, moment: LyricMoment) -> some View {
+        switch rows[index] {
+        case .line(let line):
             Button {
-                onSeek(lines[index].startMs / 1000)
+                jump(toLine: line)
             } label: {
-                LyricLineView(line: karaoke[index], state: state(of: index, moment: moment), reduceMotion: reduceMotion)
-                    .equatable()
+                LyricLineView(
+                    line: karaoke[line],
+                    text: texts[line],
+                    stopMs: stops[line],
+                    live: isLive(line, ms: ms),
+                    reduceMotion: reduceMotion
+                )
+                .equatable()
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(lines[index].text)
+            .accessibilityLabel(lines[line].text)
             .accessibilityHint("Plays from this line")
         case .gap(let nextIndex):
+            let showing = LyricRow.current(moment) == rows[index]
             BreakDots(progress: LyricRow.gapProgress(moment, nextIndex: nextIndex))
-                .opacity(current == row ? 1 : 0)
-                .animation(.easeOut(duration: 0.3), value: current == row)
+                .opacity(showing ? 1 : 0)
+                .animation(.easeOut(duration: 0.3), value: showing)
         }
     }
 
-    // Moves the lines along to `new`. The list itself jumps there at once, with every line held
-    // back where it was by `shift`; then each line springs into its new place, the ones further down
-    // a little later. So the lyrics flow up line by line, while the list underneath is already
-    // where a finger would expect it.
-    private func follow(from old: LyricRow?, to new: LyricRow?, scroller: ScrollViewProxy) {
-        guard following, let new else { return }
-        guard !reduceMotion, let old, let from = rowTops[old], let to = rowTops[new], abs(to - from) < Self.longestGlide else {
-            // Opening the lyrics starts at the right line; a long jump (a seek) scrolls there.
-            withAnimation(reduceMotion || old == nil ? nil : Self.glide) { scroller.scrollTo(new, anchor: Self.anchor) }
+    // A line redraws every frame from just before it's sung until it has faded back to dim.
+    private func isLive(_ line: Int, ms: Double) -> Bool {
+        let at = ms + karaoke[line].leadMs
+        return at >= karaoke[line].startMs - Self.liveEarlyMs && at < stops[line] + LyricLineView.fadeOutMs
+    }
+
+    // MARK: - Following the song
+
+    private func follow(scrollMs: Double) {
+        guard following, placed, let target = target(at: scrollMs) else { return }
+        move(to: target, glide: true)
+    }
+
+    // The list jumps to `target` at once. Gliding, every line is held back where it was by the same
+    // distance and lets go of it over the next second, on top of any glide still going.
+    private func move(to target: Target, glide: Bool) {
+        let delta = target.top - scrolled.top
+        guard abs(delta) >= 0.5 else { return }
+        scrolled.top = target.top
+        if glide, abs(delta) > viewportHeight * Self.longestGlide {
+            withAnimation(Self.longScroll) { position.scrollTo(y: target.top) }
             return
         }
         withTransaction(Self.instant) {
-            scroller.scrollTo(new, anchor: Self.anchor)
-            shift = to - from
-            glideTarget = rows.firstIndex(of: new) ?? 0
-        }
-        // On the next turn, so the held-back positions show first; each line's own spring takes it
-        // from there.
-        DispatchQueue.main.async { shift = 0 }
-    }
-
-    // Lines above the target move at once; from the target down, each starts a little later.
-    private func delay(_ position: Int) -> Double {
-        Double(min(max(position - glideTarget + 1, 0), 8)) * Self.stagger
-    }
-
-    // Where the list scrolls to: the current row, or, for a line in a group, the group's first
-    // line (the group moved together when it started).
-    private func scrollTarget(_ current: LyricRow?) -> LyricRow? {
-        guard case .line(let index)? = current else { return current }
-        return .line(groupStart[index])
-    }
-
-    // The line being sung (and one fading after it) redraws itself every frame; every other line
-    // simply rests at 30% white.
-    private func state(of index: Int, moment: LyricMoment) -> LyricLineView.State {
-        let lead = karaoke[index].leadMs
-        switch moment {
-        case .line(let current, _, _) where current == index:
-            return .live(leadMs: lead, stoppedAt: nil)
-        case .line(let current, _, _) where index < current:
-            return fading(index, leadMs: lead)
-        case .gap(_, let next) where index < next:
-            return fading(index, leadMs: lead)
-        default:
-            return .resting
+            position.scrollTo(y: target.top)
+            if glide {
+                let now = Date.now.timeIntervalSinceReferenceDate
+                glides.removeAll { now - $0.start >= Glide.longest }
+                glides.append(Glide(start: now, delta: delta, row: target.row, uniform: reduceMotion))
+            }
         }
     }
 
-    // A finished line stays live for the half second it takes to fade back to dim.
-    private func fading(_ index: Int, leadMs: Double) -> LyricLineView.State {
-        let stopped = stoppedAt(index)
-        return ms + leadMs - stopped < LyricLineView.fadeOutMs ? .live(leadMs: leadMs, stoppedAt: stopped) : .resting
+    private func resume() {
+        resumeTask?.cancel()
+        following = true
+        follow(scrollMs: songMs + leadMs + Self.scrollEarlyMs)
+    }
+
+    private func jump(toLine line: Int) {
+        Haptics.tap()
+        player.seek(to: lines[line].startMs / 1000)
+        resumeTask?.cancel()
+        following = true
+        follow(scrollMs: lines[line].startMs + leadMs + Self.scrollEarlyMs)
+    }
+
+    // Where the list scrolls to (Better Lyrics' computeActiveLinesScrollTop): the middle of the lines
+    // being sung at the anchor, keeping the line the singer is on, and the last one due, in view.
+    private func target(at scrollMs: Double) -> Target? {
+        let height = viewportHeight
+        let active = times.active(at: scrollMs)
+        guard height > 0, let last = active.last else { return nil }
+        let sung = active.filter { $0 == last || scrollMs < times.end[$0] - Self.endingMs }
+        let anchorRow = times.anchor(of: sung, at: scrollMs)
+        // In the scroll view's own coordinates, padding included.
+        let pad = height * Self.anchor
+        let frames = sung.compactMap { frame(of: $0, pad: pad) }
+        guard frames.count == sung.count,
+              let first = frames.first, let lastFrame = frames.last,
+              let anchor = frame(of: anchorRow, pad: pad)
+        else { return nil }
+
+        let top = height * Self.fadedTop
+        let bottom = height * (1 - Self.fadedBottom)
+        let middle = frames.reduce(0) { $0 + $1.midY } / CGFloat(frames.count)
+        var y = middle - height * Self.anchor
+        y = max(y, lastFrame.maxY - bottom)
+        y = min(y, lastFrame.minY - top)
+        y = min(y, first.minY - top)
+        y = max(y, anchor.maxY - bottom)
+        y = min(y, anchor.minY - top)
+        // The list's own length is as far as it scrolls (the padding makes up the screen).
+        let length = rowFrames.compactMap { $0?.maxY }.max() ?? 0
+        return Target(top: min(max(y, 0), length), row: last)
+    }
+
+    private func frame(of row: Int, pad: CGFloat) -> CGRect? {
+        guard rowFrames.indices.contains(row), let frame = rowFrames[row] else { return nil }
+        return frame.offsetBy(dx: 0, dy: pad)
     }
 
     // When a line stops being the sung one: when the next starts, or, before an instrumental
     // break, when it ends.
-    private func stoppedAt(_ index: Int) -> Double {
-        let line = lines[index]
-        let pauseFrom = max(line.startMs, line.endMs)
-        guard index + 1 < lines.count else { return pauseFrom }
-        let next = lines[index + 1].startMs
-        return next - pauseFrom >= LyricMoment.gapMinMs ? pauseFrom : next
+    private static func stops(of lines: [LyricLine]) -> [Double] {
+        lines.indices.map { index in
+            let pauseFrom = max(lines[index].startMs, lines[index].endMs)
+            guard index + 1 < lines.count else { return pauseFrom }
+            let next = lines[index + 1].startMs
+            return next - pauseFrom >= LyricMoment.gapMinMs ? pauseFrom : next
+        }
     }
 
     private static var instant: Transaction {
@@ -251,8 +309,106 @@ private struct LyricsList: View {
     }
 }
 
+// Where to scroll: the list's top, and the row the lyrics moved to (each line's glide takes
+// longer the further it is from it).
+private struct Target {
+    let top: CGFloat
+    let row: Int
+}
+
+// How far the list is scrolled. An object rather than state: it changes on every frame of a scroll
+// and nothing on screen depends on it.
+private final class ScrolledTo {
+    var top: CGFloat = 0
+}
+
+private nonisolated struct ScrollMetrics: Equatable {
+    let top: CGFloat
+    let height: CGFloat
+}
+
+// One move of the lyrics, as Better Lyrics does it: each line starts `delta` points from its new
+// place and lets go of it along the same curve, the ones further from `row` a little slower
+// (750ms, plus a little for each line away). Several can run at once; a line is offset by their sum.
+private nonisolated struct Glide {
+    let start: Double
+    let delta: CGFloat
+    let row: Int
+    // Reduce Motion: every line moves together.
+    let uniform: Bool
+
+    private static let curve = CubicBezier(0.86, 0, 0.2, 1)
+    // Lines further than this are off screen; they finish with the furthest one on it.
+    private static let furthest = 12
+    static let longest = duration(furthest, ahead: true)
+
+    func offset(of index: Int, at now: Double) -> CGFloat {
+        let elapsed = now - start
+        guard elapsed > 0 else { return delta }
+        let distance = index - row
+        // Lines the lyrics are moving towards ("below" in Better Lyrics) take longer than the
+        // ones they leave behind.
+        let ahead = distance == 0 || (distance > 0) == (delta > 0)
+        let length = uniform ? Self.duration(0, ahead: true) : Self.duration(min(abs(distance), Self.furthest), ahead: ahead)
+        guard elapsed < length else { return 0 }
+        return delta * CGFloat(1 - Self.curve(elapsed / length))
+    }
+
+    // Seconds, from Better Lyrics' --blyrics-line-scroll-below-duration and -above-duration.
+    private static func duration(_ distance: Int, ahead: Bool) -> Double {
+        let lines = Double(distance)
+        return ahead
+            ? 0.75 + log(lines + 2) * 0.08 + (lines + 1) * 0.02
+            : 0.75 + min(lines, 6) * 0.02
+    }
+}
+
+// A CSS cubic-bezier() timing curve: how far along a motion is (0–1) at a point of its time (0–1).
+nonisolated struct CubicBezier {
+    private let ax, bx, cx, ay, by, cy: Double
+
+    // CSS "ease".
+    static let ease = CubicBezier(0.25, 0.1, 0.25, 1)
+
+    init(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double) {
+        cx = 3 * x1
+        bx = 3 * (x2 - x1) - cx
+        ax = 1 - cx - bx
+        cy = 3 * y1
+        by = 3 * (y2 - y1) - cy
+        ay = 1 - cy - by
+    }
+
+    func callAsFunction(_ x: Double) -> Double {
+        guard x > 0 else { return 0 }
+        guard x < 1 else { return 1 }
+        // Find the curve's own parameter for this point in time, then read how far along it is.
+        var t = x
+        for _ in 0..<8 {
+            let error = sampleX(t) - x
+            if abs(error) < 1e-6 { return sampleY(t) }
+            let slope = (3 * ax * t + 2 * bx) * t + cx
+            if abs(slope) < 1e-6 { break }
+            t = min(max(t - error / slope, 0), 1)
+        }
+        var low = 0.0
+        var high = 1.0
+        t = x
+        for _ in 0..<40 {
+            let value = sampleX(t)
+            if abs(value - x) < 1e-6 { break }
+            if value < x { low = t } else { high = t }
+            t = (low + high) / 2
+        }
+        return sampleY(t)
+    }
+
+    private func sampleX(_ t: Double) -> Double { ((ax * t + bx) * t + cx) * t }
+    private func sampleY(_ t: Double) -> Double { ((ay * t + by) * t + cy) * t }
+}
+
 // A row of the lyrics: a line, or the instrumental break before line `Int`.
-private enum LyricRow: Hashable {
+private nonisolated enum LyricRow: Hashable {
     case line(Int)
     case gap(Int)
 
@@ -285,83 +441,143 @@ private enum LyricRow: Hashable {
     }
 }
 
-// One line of lyrics: plain text, exactly as written, with the sung animation drawn over it by
-// KaraokeRenderer. Equatable, so resting lines aren't redrawn at all as the song plays; a live
-// line (being sung, or fading after) redraws itself every frame.
-private struct LyricLineView: View, Equatable {
-    enum State: Equatable {
-        case resting
-        // `leadMs`: how far ahead of the audio the highlight runs. `stoppedAt`: when the line
-        // stopped being sung (nil while it's the one being sung).
-        case live(leadMs: Double, stoppedAt: Double?)
+// When each row is sung, and which rows move together, for following the song.
+private nonisolated struct RowTimes {
+    let start: [Double]
+    let end: [Double]
+    // For each row, the first row of the group it moves with.
+    let groupStart: [Int]
+
+    // Better Lyrics: a row due within this long of another counts as being sung along with it.
+    private static let lookAheadMs = 540.0
+
+    init(rows: [LyricRow], lines: [LyricLine]) {
+        var start: [Double] = []
+        var end: [Double] = []
+        for row in rows {
+            switch row {
+            case .line(let index):
+                start.append(lines[index].startMs)
+                end.append(max(lines[index].startMs, lines[index].endMs))
+            case .gap(let next):
+                // From the end of the line before (or the start of the song) to the next line.
+                start.append(next == 0 ? 0 : max(lines[next - 1].startMs, lines[next - 1].endMs))
+                end.append(lines[next].startMs)
+            }
+        }
+        var groups: [Int] = []
+        for index in start.indices {
+            if let first = groups.last, start[index] - start[first] <= Self.lookAheadMs {
+                groups.append(first)
+            } else {
+                groups.append(index)
+            }
+        }
+        self.start = start
+        self.end = end
+        groupStart = groups
     }
 
+    // The group whose move is due: the one with the latest row that's started (-1 before any).
+    func group(at ms: Double) -> Int {
+        guard let latest = start.lastIndex(where: { $0 <= ms }) else { return -1 }
+        return groupStart[latest]
+    }
+
+    // The rows being sung: started, or due within the look-ahead, and not over yet (a row lasts
+    // until the next one starts, or longer if it's still going).
+    func active(at ms: Double) -> [Int] {
+        var rows: [Int] = []
+        for index in start.indices where ms >= start[index] - Self.lookAheadMs {
+            let next = index + 1 < start.count ? start[index + 1] : .infinity
+            if ms < next || ms < end[index] { rows.append(index) }
+        }
+        return rows.isEmpty ? [0] : rows
+    }
+
+    // The row the singer is on: the latest one still being sung, else the latest started.
+    func anchor(of rows: [Int], at ms: Double) -> Int {
+        rows.last { start[$0] <= ms && ms < end[$0] }
+            ?? rows.last { start[$0] <= ms }
+            ?? rows[0]
+    }
+}
+
+// One line of lyrics: plain text, exactly as written, with the sung animation drawn over it by
+// KaraokeRenderer. Equatable, so resting lines aren't redrawn at all as the song plays; a live line
+// (just before, while and just after it's sung) redraws itself every frame from the song's time.
+private struct LyricLineView: View, Equatable {
     let line: KaraokeLine
-    let state: State
+    let text: Text
+    let stopMs: Double
+    let live: Bool
     let reduceMotion: Bool
+
+    @Environment(Player.self) private var player
 
     static let fontSize: CGFloat = 30
     // How long a finished line takes to fade back to dim.
     static let fadeOutMs = 500.0
+    // Better Lyrics: the sung line grows to full size, and shrinks back, over 166ms.
+    private static let scaleMs = 166.0
+    private static let restingScale: CGFloat = 0.95
 
-    private var current: Bool { state == .live(leadMs: line.leadMs, stoppedAt: nil) }
+    static func == (a: Self, b: Self) -> Bool {
+        a.line == b.line && a.stopMs == b.stopMs && a.live == b.live && a.reduceMotion == b.reduceMotion
+    }
 
     var body: some View {
-        Group {
-            switch state {
-            case .resting:
-                styled(KaraokeRenderer(parts: line.parts, ms: nil, fade: 0, reduceMotion: reduceMotion, fontSize: Self.fontSize))
-            case .live(let leadMs, let stoppedAt):
-                LiveLine { ms in
-                    let at = ms + leadMs
-                    let fade = stoppedAt.map { min(max(1 - (at - $0) / Self.fadeOutMs, 0), 1) } ?? 1
-                    return styled(KaraokeRenderer(parts: line.parts, ms: at, fade: fade, reduceMotion: reduceMotion, fontSize: Self.fontSize))
-                }
-            }
+        TimelineView(.animation(minimumInterval: nil, paused: !live || !player.isPlaying)) { _ in
+            text
+                .font(.system(size: Self.fontSize, weight: .bold))
+                .tracking(-0.75)
+                .lineSpacing(5)
+                .foregroundStyle(.white)
+                .textRenderer(renderer(at: live ? songMs : nil))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // Better Lyrics: the sung line full size, the others at 95%.
-        .scaleEffect(current || reduceMotion ? 1 : 0.95, anchor: .leading)
-        .animation(.easeOut(duration: 0.17), value: current)
         .contentShape(.rect)
     }
 
-    private func styled(_ renderer: KaraokeRenderer) -> some View {
-        line.text
-            .font(.system(size: Self.fontSize, weight: .bold))
-            .tracking(-0.75)
-            .lineSpacing(5)
-            .foregroundStyle(.white)
-            .textRenderer(renderer)
-            .frame(maxWidth: .infinity, alignment: .leading)
+    private var songMs: Double {
+        (player.isPlaying ? player.currentTime() : player.elapsedSec) * 1000
     }
-}
 
-// Redraws its content every frame while the music plays, with the song's time in milliseconds.
-private struct LiveLine<Content: View>: View {
-    @ViewBuilder let content: (Double) -> Content
-    @Environment(Player.self) private var player
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: nil, paused: !player.isPlaying)) { _ in
-            content((player.isPlaying ? player.currentTime() : player.elapsedSec) * 1000)
+    private func renderer(at songMs: Double?) -> KaraokeRenderer {
+        guard let songMs else {
+            return KaraokeRenderer(parts: line.parts, ms: nil, fade: 0, scale: reduceMotion ? 1 : Self.restingScale, reduceMotion: reduceMotion, fontSize: Self.fontSize)
         }
+        let at = songMs + line.leadMs
+        let entered = CubicBezier.ease(clamp((at - line.startMs) / Self.scaleMs))
+        let left = CubicBezier.ease(clamp((at - stopMs) / Self.scaleMs))
+        let scale = reduceMotion ? 1 : Self.restingScale + (1 - Self.restingScale) * entered * (1 - left)
+        let fade = 1 - CubicBezier.ease(clamp((at - stopMs) / Self.fadeOutMs))
+        return KaraokeRenderer(parts: line.parts, ms: at, fade: fade, scale: scale, reduceMotion: reduceMotion, fontSize: Self.fontSize)
     }
+
+    private func clamp(_ value: Double) -> Double { min(max(value, 0), 1) }
 }
 
 // Draws a line of lyrics. Resting, every letter at 30% white. Sung, each timed piece (a word, or a
 // syllable of one) gets Better Lyrics' animation, worked out from the song's time so it moves
 // exactly with the music: a soft-edged white sweep across it over its own duration, a glow that
 // blooms and fades, a 2.5% stretch-and-settle, and a wave lifting through its letters (a long-held
-// piece's letters also swell). Only the drawing changes; the text's layout never does.
+// piece's letters also swell). The whole line is drawn at its size (95% unless sung). Only the
+// drawing changes; the text's layout never does.
 private struct KaraokeRenderer: TextRenderer {
     let parts: [KaraokeLine.Part]
     // The song's time (with the highlight's lead), or nil for a resting line.
     let ms: Double?
-    // How much of the highlight is left as a finished line fades back to dim, 0–1.
+    // How much of the sung look is left as a finished line fades back to dim, 0–1.
     let fade: Double
+    let scale: CGFloat
     let reduceMotion: Bool
     let fontSize: CGFloat
+
+    // Better Lyrics: the highlight fades in over 0.33s; the glow lasts 1.2× the piece, at least 1.2s.
+    private static let fadeIn = 0.33
+    private static let glowRatio = 1.2
+    private static let glowMin = 1.2
 
     // Room around the text for the glow and the lifted letters.
     var displayPadding: EdgeInsets {
@@ -369,6 +585,13 @@ private struct KaraokeRenderer: TextRenderer {
     }
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        if scale != 1 {
+            // From the left edge, halfway down.
+            let middle = layout.reduce(CGRect.null) { $0.union($1.typographicBounds.rect) }.midY
+            context.translateBy(x: 0, y: middle)
+            context.scaleBy(x: scale, y: scale)
+            context.translateBy(x: 0, y: -middle)
+        }
         for line in layout {
             for run in line {
                 guard let ms,
@@ -380,12 +603,12 @@ private struct KaraokeRenderer: TextRenderer {
                     dim.draw(run)
                     continue
                 }
-                drawSung(run, part: parts[index], ms: ms, fade: fade, in: context)
+                drawSung(run, part: parts[index], ms: ms, in: context)
             }
         }
     }
 
-    private func drawSung(_ run: Text.Layout.Run, part: KaraokeLine.Part, ms: Double, fade: Double, in context: GraphicsContext) {
+    private func drawSung(_ run: Text.Layout.Run, part: KaraokeLine.Part, ms: Double, in context: GraphicsContext) {
         let bounds = run.typographicBounds.rect
         let length = max(part.endMs - part.startMs, 0)
         let started = ms >= part.startMs
@@ -396,10 +619,9 @@ private struct KaraokeRenderer: TextRenderer {
         // to just past it).
         let lead = bounds.minX + bounds.width * (-0.2 + 1.6 * progress)
         let trail = bounds.minX + bounds.width * (-0.1 + 1.6 * progress)
-        // The glow blooms as the piece starts and fades over 1.2s (longer for long pieces).
-        let glow = started ? max(0, 1 - since / max(1.2, 1.2 * length / 1000)) : 0
-        // The highlight fades in over a third of a second, and out with the line.
-        let reveal = started ? min(1, since / 0.33) * fade : 0
+        let glow = started ? 1 - CubicBezier.ease(since / max(Self.glowMin, Self.glowRatio * length / 1000)) : 0
+        // The highlight fades in, and out with the line.
+        let reveal = started ? CubicBezier.ease(since / Self.fadeIn) * fade : 0
         let wobble = reduceMotion ? (scale: 1.0, dx: 0.0) : Self.wobble(since)
 
         var piece = context
@@ -414,11 +636,19 @@ private struct KaraokeRenderer: TextRenderer {
         guard reveal > 0 else { return }
         var lit = piece
         lit.opacity = reveal
-        if glow > 0 {
+        let sweeping = lead < bounds.maxX
+        let glowing = glow > 0.001
+        // Swept and no longer glowing: plain white, drawn straight (no layer to build each frame).
+        guard sweeping || glowing else {
+            drawLetters(run, part: part, ms: ms, in: &lit)
+            return
+        }
+        if glowing {
             lit.addFilter(.shadow(color: .white.opacity(0.5 * glow), radius: fontSize * 0.27 * glow))
         }
         lit.drawLayer { layer in
             drawLetters(run, part: part, ms: ms, in: &layer)
+            guard sweeping else { return }
             layer.blendMode = .destinationIn
             layer.fill(
                 Path(bounds.insetBy(dx: -fontSize, dy: -fontSize)),
@@ -431,7 +661,8 @@ private struct KaraokeRenderer: TextRenderer {
         }
     }
 
-    // The piece's letters, each rising a little after the one before as it's sung.
+    // The piece's letters, each rising a little after the one before as it's sung. The lift eases
+    // away as the line fades, so the letters land back on the line without a snap.
     private func drawLetters(_ run: Text.Layout.Run, part: KaraokeLine.Part, ms: Double, in context: inout GraphicsContext) {
         guard !reduceMotion else {
             context.draw(run)
@@ -444,7 +675,7 @@ private struct KaraokeRenderer: TextRenderer {
             let start = part.startMs + length * Double(i) / count
             let wave = Self.wave((ms - start) / 1000)
             var moved = context
-            moved.translateBy(x: 0, y: wave.lift * fontSize)
+            moved.translateBy(x: 0, y: wave.lift * fade * fontSize)
             if long, wave.crest > 0 {
                 let box = letter.typographicBounds.rect
                 let swell = 1 + 0.11 * wave.crest
@@ -506,6 +737,8 @@ nonisolated struct KaraokeLine: Hashable {
 
     let pieces: [Piece]
     let parts: [Part]
+    // When the line (or its first word, if earlier) starts.
+    let startMs: Double
     // How far ahead of the audio the highlight runs, which reads as in time (Better Lyrics'
     // timing offsets): more for word-timed lines, less for line-timed ones.
     let leadMs: Double
@@ -521,6 +754,7 @@ nonisolated struct KaraokeLine: Hashable {
             (pieces, parts) = Self.lineTimed(line)
             leadMs = Self.lineTimedLeadMs
         }
+        startMs = min(line.startMs, parts.first?.startMs ?? line.startMs)
     }
 
     // The whole line as one text, each piece marked with its part.

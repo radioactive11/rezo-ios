@@ -126,6 +126,8 @@ struct NowPlayingView: View {
             .overlay {
                 if case .ready(let lines) = lyrics, lyricsOn {
                     LyricsView(lines: lines)
+                        // A fresh start for each song's lyrics.
+                        .id(track.id)
                         .padding(.top, 66)
                         .padding(.bottom, 104)
                         .padding(.horizontal, 24)

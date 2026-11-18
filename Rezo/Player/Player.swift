@@ -61,8 +61,12 @@ final class Player {
     @ObservationIgnored private var observers: Set<AnyCancellable> = []
     @ObservationIgnored private var timeObserver: Any?
     // The lock screen's cover, for the song whose image link it came from.
-    @ObservationIgnored private var artwork: (image: String, art: MPMediaItemArtwork)?
+    @ObservationIgnored private var artwork: (image: String, picture: UIImage, art: MPMediaItemArtwork)?
     @ObservationIgnored private var artworkLoading: String?
+    // The lock screen's moving covers (iOS 26 and later) for an album: MPMediaItemAnimatedArtworks
+    // by their lock screen key, none when the album has none.
+    @ObservationIgnored private var motion: (album: String, arts: [String: AnyObject])?
+    @ObservationIgnored private var motionLoading: String?
 
     init() {
         timeObserver = player.addPeriodicTimeObserver(
@@ -447,22 +451,67 @@ final class Player {
         } else {
             loadArtwork(for: track)
         }
+        if #available(iOS 26, *) {
+            for (key, moving) in lockScreenMotion(for: track) {
+                info[key] = moving
+            }
+        }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
     private func loadArtwork(for track: Track) {
         let image = track.image
-        guard artworkLoading != image, let url = Artwork.url(image, pixels: 600) else { return }
+        guard artworkLoading != image, let url = Artwork.url(image, pixels: Self.lockScreenPixels) else { return }
         artworkLoading = image
         Task {
             defer { if artworkLoading == image { artworkLoading = nil } }
             guard let (data, _) = try? await URLSession.shared.data(from: url),
                   let picture = UIImage(data: data)
             else { return }
-            artwork = (image, Self.lockScreenArtwork(picture))
+            artwork = (image, picture, Self.lockScreenArtwork(picture))
             if self.track?.image == image { updateNowPlaying() }
         }
     }
+
+    // The song's album's moving covers in the shapes this lock screen shows, once it's known which
+    // it has; until then, starts finding out (and the lock screen shows the still).
+    @available(iOS 26, *)
+    private func lockScreenMotion(for track: Track) -> [String: AnyObject] {
+        guard let album = track.albumId, !LockScreenMotion.shapes.isEmpty else { return [:] }
+        if let motion, motion.album == album { return motion.arts }
+        loadMotion(album: album, cover: track.image)
+        return [:]
+    }
+
+    @available(iOS 26, *)
+    private func loadMotion(album: String, cover image: String) {
+        guard motionLoading != album else { return }
+        motionLoading = album
+        Task {
+            defer { if motionLoading == album { motionLoading = nil } }
+            // A failed look-up is tried again at the next play, pause or skip.
+            guard let covers = await AlbumMotion.covers(forAlbum: album) else { return }
+            let picture = artwork?.image == image ? artwork?.picture : nil
+            var arts: [String: AnyObject] = [:]
+            for shape in LockScreenMotion.shapes {
+                guard let stream = shape == .tall ? covers.tall : covers.square else { continue }
+                arts[shape.key] = LockScreenMotion.artwork(
+                    album: album,
+                    shape: shape,
+                    stream: stream,
+                    cover: picture,
+                    coverURL: Artwork.url(image, pixels: Self.lockScreenPixels)
+                )
+            }
+            motion = (album, arts)
+            if self.track?.albumId == album { updateNowPlaying() }
+        }
+    }
+
+    // The lock screen's cover size: it fills the screen's width (1320 pixels on the largest
+    // iPhones), and the tall moving cover's still is cut from it (1200 by 1600). The same size as
+    // Now Playing's, so it's often loaded already.
+    private static let lockScreenPixels = 1600
 
     // Made outside the main actor: the lock screen asks for the image from a background thread.
     nonisolated private static func lockScreenArtwork(_ image: UIImage) -> MPMediaItemArtwork {

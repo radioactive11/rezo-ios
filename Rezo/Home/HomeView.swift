@@ -147,14 +147,17 @@ struct HomeView: View {
     private var genresSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             SectionHeader("Genres") {
-                Button("All genres") { toaster.show("Genres are coming soon") }
+                NavigationLink("All genres", value: AllGenresRoute())
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.pulse500)
             }
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 10) {
                     ForEach(model.genreTiles) { genre in
-                        GenreTile(genre: genre) { toaster.show("Genres are coming soon") }
+                        NavigationLink(value: GenreRoute(genre: genre)) {
+                            GenreTile(genre: genre)
+                        }
+                        .buttonStyle(PressScale())
                     }
                 }
                 .scrollTargetLayout()

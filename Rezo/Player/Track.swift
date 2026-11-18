@@ -2,7 +2,7 @@ import Foundation
 
 // Something the player can play (rezo-web's Track). `streamURL` when the API already gave one
 // (top songs); otherwise it's looked up when the song plays.
-nonisolated struct Track: Identifiable, Hashable {
+nonisolated struct Track: Identifiable, Hashable, Codable {
     // The song's Apple Music id (am_id).
     let id: String
     let title: String
@@ -61,6 +61,21 @@ extension Track {
             artistId: song.artistId ?? song.artistIds?.first,
             albumId: album.amId,
             album: Release.plainTitle(album.title),
+            durationSec: song.durationMs.map { Double($0) / 1000 }
+        )
+    }
+
+    // A song from search.
+    init(_ song: SongResult) {
+        self.init(
+            id: song.amId,
+            title: song.name,
+            artist: song.artistName,
+            image: song.image,
+            artistId: song.artistId ?? song.artistIds?.first,
+            albumId: song.albumId,
+            album: song.albumName.flatMap { $0.isEmpty ? nil : $0 },
+            previewURL: song.previewUrl.flatMap(URL.init(string:)),
             durationSec: song.durationMs.map { Double($0) / 1000 }
         )
     }

@@ -1,7 +1,9 @@
 import SwiftUI
 
 // The signed-in app: Home, Explore and Library tabs, with Search in its own circle (iOS home
-// handoff; rezo-web's phone TabBar). Scrolling down shrinks the tab bar on iOS 26 and later. Once
+// handoff; rezo-web's phone TabBar). Search opens Explore with the cursor in the search bar at its
+// top. Each tab keeps its own stack of pages (Router). Scrolling down shrinks the tab bar on iOS 26
+// and later. Once
 // something plays, the mini player sits just above the tab bar; tapping it slides Now Playing up
 // over the whole screen.
 struct AppShell: View {
@@ -55,21 +57,19 @@ struct AppShell: View {
 
     private var tabs: some View {
         @Bindable var router = router
-        return TabView(selection: $router.tab) {
+        // Taps go through the router, which turns Search into Explore.
+        let selection = Binding(get: { router.tab }, set: { router.select($0) })
+        return TabView(selection: selection) {
             Tab("Home", systemImage: "house.fill", value: AppTab.home) {
                 NavigationStack(path: $router.homePath) {
                     HomeView()
-                        .navigationDestination(for: ArtistRoute.self) { route in
-                            ArtistView(id: route.id)
-                        }
-                        .navigationDestination(for: AlbumRoute.self) { route in
-                            AlbumView(id: route.id)
-                        }
+                        .modifier(AppDestinations())
                 }
             }
             Tab("Explore", systemImage: "safari", value: AppTab.explore) {
-                NavigationStack {
-                    ComingSoonView(title: "Explore", systemImage: "safari")
+                NavigationStack(path: $router.explorePath) {
+                    ExploreView()
+                        .modifier(AppDestinations())
                 }
             }
             Tab("Library", systemImage: "books.vertical", value: AppTab.library) {
@@ -77,10 +77,9 @@ struct AppShell: View {
                     ComingSoonView(title: "Library", systemImage: "books.vertical")
                 }
             }
+            // Never shown: tapping it opens Explore.
             Tab(value: AppTab.search, role: .search) {
-                NavigationStack {
-                    ComingSoonView(title: "Search", systemImage: "magnifyingglass")
-                }
+                Color.black
             }
         }
         .modifier(MinimizeTabBarOnScroll())

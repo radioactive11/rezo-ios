@@ -129,10 +129,67 @@ nonisolated struct AlbumTrack: Decodable {
     let discNumber: Int?
 }
 
-// GET /api/v1/trending. Empty lists can arrive as null.
+// GET /api/v1/trending: Apple's charts. Empty lists can arrive as null.
 nonisolated struct Trending: Decodable {
     let songsChartName: String?
+    let albumsChartName: String?
     let songs: [TrendingSong]?
+    let albums: [TrendingAlbum]?
+    let playlists: [TrendingPlaylist]?
+}
+
+// An album in a chart (the albums chart, a genre's chart).
+nonisolated struct TrendingAlbum: Decodable, Identifiable {
+    let amId: String
+    let name: String
+    let artistName: String
+    let image: String
+
+    var id: String { amId }
+}
+
+// One of Apple's top playlists.
+nonisolated struct TrendingPlaylist: Decodable, Identifiable {
+    let amId: String
+    let name: String
+    let curatorName: String?
+    let image: String?
+
+    var id: String { amId }
+}
+
+// GET /api/v1/genres/albums?genre_id=…: a genre's top albums, best first (up to 50). The backend
+// copies the charts from Apple every 6 hours; a 404 means the genre is unknown or has none.
+nonisolated struct GenreChart: Decodable {
+    let id: String
+    let name: String
+    // When the backend made its copy (ISO 8601).
+    let refreshedAt: String?
+    let albums: [TrendingAlbum]?
+}
+
+// GET /api/v1/tracks/search?q=… (one item). Played through GET /api/v1/tracks/stream.
+nonisolated struct SongResult: Decodable {
+    let amId: String
+    let albumId: String?
+    let name: String
+    let artistName: String
+    let albumName: String?
+    let image: String
+    let artistId: String?
+    let artistIds: [String]?
+    let durationMs: Int?
+    let previewUrl: String?
+}
+
+// GET /api/v1/albums/search?q=… (one item; no release year).
+nonisolated struct AlbumResult: Decodable, Identifiable {
+    let amId: String
+    let title: String
+    let artistName: String?
+    let image: String
+
+    var id: String { amId }
 }
 
 nonisolated struct TrendingSong: Decodable {
@@ -164,9 +221,12 @@ nonisolated struct TopSong: Decodable {
 
 // GET /api/v1/genres (one item), sorted by name. `image` is the cover of the genre's #1 album; it's
 // missing when the genre has no chart (as for "Music", the whole catalogue).
-nonisolated struct Genre: Decodable, Identifiable {
+nonisolated struct Genre: Decodable, Identifiable, Hashable {
     let id: String
     let name: String
+    // The genre it sits under ("Pop" under "Music"; K-Pop under "Pop").
+    let parentId: String?
+    let parentName: String?
     let image: String?
 }
 

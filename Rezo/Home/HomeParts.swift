@@ -220,41 +220,42 @@ private struct TrendRow: View {
 }
 
 // A genre in its own colour, with its #1 album's cover tilted into the bottom-right corner
-// (rezo-web's GenreTile, "rail").
+// (rezo-web's GenreTile): 150 × 110 in a rail, or as wide as its column in a grid (`fills`).
+// Wrap it in a link to the genre's page.
 struct GenreTile: View {
     let genre: Genre
-    let action: () -> Void
+    var fills = false
 
     var body: some View {
         let hue = Self.hue(for: genre.id)
-        Button(action: action) {
-            Text(genre.name)
-                .font(.system(size: 17, weight: .bold))
-                .tracking(-0.34)
-                .multilineTextAlignment(.leading)
-                .shadow(color: .black.opacity(0.3), radius: 4, y: 1)
-                .frame(width: 150 * 0.78, alignment: .leading)
-                .padding(14)
-                .frame(width: 150, height: 110, alignment: .topLeading)
-                .background {
-                    LinearGradient(
-                        colors: [Color(oklch: 0.58, 0.17, hue), Color(oklch: 0.36, 0.12, hue + 20)],
-                        startPoint: UnitPoint(x: 0.18, y: 0.12),
-                        endPoint: UnitPoint(x: 0.82, y: 0.88)
-                    )
-                }
-                .overlay(alignment: .bottomTrailing) {
-                    RemoteImage(url: Artwork.url(genre.image, pixels: 250))
-                        .frame(width: 81, height: 81)
-                        .clipShape(.rect(cornerRadius: 10))
-                        .shadow(color: .black.opacity(0.35), radius: 10, y: 8)
-                        .rotationEffect(.degrees(18))
-                        .offset(x: 14, y: 10)
-                }
-                .foregroundStyle(.white)
-                .clipShape(.rect(cornerRadius: 18))
-        }
-        .buttonStyle(PressScale())
+        Text(genre.name)
+            .font(.system(size: 17, weight: .bold))
+            .tracking(-0.34)
+            .multilineTextAlignment(.leading)
+            .shadow(color: .black.opacity(0.3), radius: 4, y: 1)
+            .frame(maxWidth: fills ? .infinity : 150 * 0.78, alignment: .leading)
+            .padding(.trailing, fills ? 60 : 0)
+            .padding(14)
+            .frame(width: fills ? nil : 150, alignment: .topLeading)
+            .frame(maxWidth: fills ? .infinity : nil, minHeight: 110, alignment: .topLeading)
+            .background {
+                LinearGradient(
+                    colors: [Color(oklch: 0.58, 0.17, hue), Color(oklch: 0.36, 0.12, hue + 20)],
+                    startPoint: UnitPoint(x: 0.18, y: 0.12),
+                    endPoint: UnitPoint(x: 0.82, y: 0.88)
+                )
+            }
+            .overlay(alignment: .bottomTrailing) {
+                RemoteImage(url: Artwork.url(genre.image, pixels: 250))
+                    .frame(width: 81, height: 81)
+                    .clipShape(.rect(cornerRadius: 10))
+                    .shadow(color: .black.opacity(0.35), radius: 10, y: 8)
+                    .rotationEffect(.degrees(18))
+                    .offset(x: 14, y: 10)
+            }
+            .foregroundStyle(.white)
+            .clipShape(.rect(cornerRadius: 18))
+            .contentShape(.rect(cornerRadius: 18))
     }
 
     // Each genre's colour, as a hue, from rezo-web (components/genres/genres.ts). A genre the

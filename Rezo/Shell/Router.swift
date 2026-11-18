@@ -1,7 +1,8 @@
 import Observation
 import SwiftUI
 
-// The app's tabs.
+// The app's tabs. Search is the tab bar's search circle: it opens Explore with the cursor in the
+// search bar at its top, and never stays selected itself.
 enum AppTab: Hashable {
     case home
     case explore
@@ -9,7 +10,7 @@ enum AppTab: Hashable {
     case search
 }
 
-// Pages pushed onto a tab: an artist, an album.
+// Pages pushed onto a tab.
 struct ArtistRoute: Hashable {
     let id: String
 }
@@ -18,24 +19,81 @@ struct AlbumRoute: Hashable {
     let id: String
 }
 
-// Which tab is showing and what's open in Home, so any screen can open a page: an artist or an
-// album from a song's menu, from Now Playing or from another page.
+struct GenreRoute: Hashable {
+    let genre: Genre
+}
+
+// Every genre's tile.
+struct AllGenresRoute: Hashable {}
+
+// Which tab is showing and the pages open in each, so any screen can open a page: an artist or an
+// album from a song's menu, from Now Playing or from another page. A page opens in the tab you're
+// on (Home, for the tabs that have no pages yet).
 @Observable
 final class Router {
-    var tab = AppTab.home
+    private(set) var tab = AppTab.home
     var homePath = NavigationPath()
+    var explorePath = NavigationPath()
+    // The search bar at the top of Explore is open (showing recent searches or results).
+    var searchOpen = false
+    // A change to the cursor in that search bar for Explore to make: true puts it there (and the
+    // keyboard up), false takes it away. Explore clears it once it's done.
+    var searchFocusRequest: Bool?
     // Asks the app shell to put Now Playing away (when it opens a page).
     var closeNowPlaying: () -> Void = {}
 
+    // A tap in the tab bar. Explore opens with the search bar left alone (the keyboard down, and
+    // back to Explore itself if nothing's typed). Search opens Explore at its top with the cursor in
+    // the search bar.
+    func select(_ new: AppTab) {
+        switch new {
+        case .search:
+            explorePath = NavigationPath()
+            tab = .explore
+            searchOpen = true
+            searchFocusRequest = true
+        case .explore:
+            if tab != .explore { searchFocusRequest = false }
+            tab = .explore
+        case .home, .library:
+            tab = new
+        }
+    }
+
     func openArtist(_ id: String) {
-        closeNowPlaying()
-        tab = .home
-        homePath.append(ArtistRoute(id: id))
+        push(ArtistRoute(id: id))
     }
 
     func openAlbum(_ id: String) {
+        push(AlbumRoute(id: id))
+    }
+
+    private func push(_ route: some Hashable) {
         closeNowPlaying()
-        tab = .home
-        homePath.append(AlbumRoute(id: id))
+        switch tab {
+        case .explore, .search: explorePath.append(route)
+        case .home, .library:
+            tab = .home
+            homePath.append(route)
+        }
+    }
+}
+
+// The pages any tab's stack can show.
+struct AppDestinations: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .navigationDestination(for: ArtistRoute.self) { route in
+                ArtistView(id: route.id)
+            }
+            .navigationDestination(for: AlbumRoute.self) { route in
+                AlbumView(id: route.id)
+            }
+            .navigationDestination(for: GenreRoute.self) { route in
+                GenreView(genre: route.genre)
+            }
+            .navigationDestination(for: AllGenresRoute.self) { _ in
+                AllGenresView()
+            }
     }
 }

@@ -17,10 +17,6 @@
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		27F705CA91D57A9928A51A3F /* Rezo */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			explicitFileTypes = {
-			};
-			explicitFolders = (
-			);
 			path = Rezo;
 			sourceTree = "<group>";
 		};

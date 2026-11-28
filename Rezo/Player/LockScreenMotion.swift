@@ -120,7 +120,7 @@ actor MotionFiles {
 
     nonisolated private static func save(_ stream: URL, pixels: Int, to saved: URL) async -> URL? {
         do {
-            let pieces = try await Playlist.pieces(of: stream, pixels: pixels)
+            let pieces = try await HLSPlaylist.pieces(of: stream, pixels: pixels)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             // Downloaded elsewhere first, so a half-saved file is never handed out. It's named
             // .mp4 from the start: iOS goes by the name to tell a video file is one.
@@ -166,7 +166,7 @@ actor MotionFiles {
 // Reads a moving cover's HLS stream: picks one size from its list, then lists the parts of that
 // size's video file in order (the header, then each piece), joining pieces that sit next to each
 // other in the same file so each file downloads in as few requests as possible.
-nonisolated private enum Playlist {
+nonisolated private enum HLSPlaylist {
     struct Piece {
         let url: URL
         // Bytes from `start`, `count` long; the whole file when nil.

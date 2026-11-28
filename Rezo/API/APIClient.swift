@@ -38,15 +38,45 @@ enum API {
 
     // POST `body` to `path` as JSON and decode the reply.
     static func post<T: Decodable>(_ path: String, body: some Encodable) async throws -> T {
-        var request = URLRequest(url: AppConfig.apiBaseURL.appending(path: path))
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try encoder.encode(body)
-        return try await send(request)
+        try await send(request("POST", path, body: body))
     }
 
-    // Sends `base`, signed in. Each try carries a fresh Clerk token (they last a minute).
+    // PATCH `body` to `path` as JSON and decode the reply.
+    static func patch<T: Decodable>(_ path: String, body: some Encodable) async throws -> T {
+        try await send(request("PATCH", path, body: body))
+    }
+
+    // Sends `method` to `path` (with `body` as JSON, if any) for a reply with nothing to read, such
+    // as 204 No Content: DELETE /api/v1/playlists/{id}, POST …/leave.
+    static func call(_ method: String, _ path: String, body: (some Encodable)? = nil as Empty?) async throws {
+        _ = try await sendForData(request(method, path, body: body))
+    }
+
+    // Sends `method` to `path` with no body and decodes the reply: POST …/invite, PUT /likes/{id}.
+    static func send<T: Decodable>(_ method: String, _ path: String) async throws -> T {
+        try await send(request(method, path, body: nil as Empty?))
+    }
+
+    // A body with nothing in it, for calls that send none.
+    struct Empty: Encodable {}
+
+    private static func request(_ method: String, _ path: String, body: (some Encodable)?) throws -> URLRequest {
+        var request = URLRequest(url: AppConfig.apiBaseURL.appending(path: path))
+        request.httpMethod = method
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try encoder.encode(body)
+        }
+        return request
+    }
+
     private static func send<T: Decodable>(_ base: URLRequest) async throws -> T {
+        try decoder.decode(T.self, from: try await sendForData(base))
+    }
+
+    // Sends `base`, signed in, and returns the reply's body. Each try carries a fresh Clerk token
+    // (they last a minute).
+    private static func sendForData(_ base: URLRequest) async throws -> Data {
         var attempt = 0
         while true {
             var request = base
@@ -56,7 +86,7 @@ enum API {
             let (data, response) = try await URLSession.shared.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if (200..<300).contains(status) {
-                return try decoder.decode(T.self, from: data)
+                return data
             }
 
             if status == 401, token != nil, attempt < unauthorizedRetryDelays.count {

@@ -19,6 +19,11 @@ struct AlbumRoute: Hashable {
     let id: String
 }
 
+// A playlist (Liked songs too), by its id.
+struct PlaylistRoute: Hashable {
+    let id: String
+}
+
 struct GenreRoute: Hashable {
     let genre: Genre
 }
@@ -28,12 +33,13 @@ struct AllGenresRoute: Hashable {}
 
 // Which tab is showing and the pages open in each, so any screen can open a page: an artist or an
 // album from a song's menu, from Now Playing or from another page. A page opens in the tab you're
-// on (Home, for the tabs that have no pages yet).
+// on.
 @Observable
 final class Router {
     private(set) var tab = AppTab.home
     var homePath = NavigationPath()
     var explorePath = NavigationPath()
+    var libraryPath = NavigationPath()
     // The search bar at the top of Explore is open (showing recent searches or results).
     var searchOpen = false
     // A change to the cursor in that search bar for Explore to make: true puts it there (and the
@@ -68,13 +74,16 @@ final class Router {
         push(AlbumRoute(id: id))
     }
 
+    func openPlaylist(_ id: String) {
+        push(PlaylistRoute(id: id))
+    }
+
     private func push(_ route: some Hashable) {
         closeNowPlaying()
         switch tab {
         case .explore, .search: explorePath.append(route)
-        case .home, .library:
-            tab = .home
-            homePath.append(route)
+        case .home: homePath.append(route)
+        case .library: libraryPath.append(route)
         }
     }
 }
@@ -88,6 +97,9 @@ struct AppDestinations: ViewModifier {
             }
             .navigationDestination(for: AlbumRoute.self) { route in
                 AlbumView(id: route.id)
+            }
+            .navigationDestination(for: PlaylistRoute.self) { route in
+                PlaylistView(id: route.id)
             }
             .navigationDestination(for: GenreRoute.self) { route in
                 GenreView(genre: route.genre)

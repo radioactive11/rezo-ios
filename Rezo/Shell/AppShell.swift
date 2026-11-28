@@ -1,3 +1,4 @@
+import ClerkKit
 import SwiftUI
 
 // The signed-in app: Home, Explore and Library tabs, with Search in its own circle (iOS home
@@ -14,6 +15,10 @@ struct AppShell: View {
     @State private var spin = DiscSpin()
     // The current tab and the pages open in it.
     @State private var router = Router()
+    // Your playlists and artists, and the songs you've liked, shared by every tab.
+    @State private var library = LibraryStore()
+    @State private var likes = Likes()
+    @Environment(Clerk.self) private var clerk
 
     var body: some View {
         ZStack {
@@ -28,6 +33,8 @@ struct AppShell: View {
         .environment(toaster)
         .environment(spin)
         .environment(router)
+        .environment(library)
+        .environment(likes)
         .onChange(of: player.isPlaying, initial: true) { _, playing in
             if playing { spin.play() } else { spin.pause() }
         }
@@ -37,7 +44,7 @@ struct AppShell: View {
         // Toasts sit above the tab bar (and the mini player), or near the top over Now Playing.
         .overlay(alignment: showingNowPlaying ? .top : .bottom) {
             if let message = toaster.message {
-                ToastView(message: message)
+                ToastView(message: message, undo: toaster.undo)
                     .padding(.top, 72)
                     .padding(.bottom, player.track == nil ? 96 : 150)
                     .transition(.opacity.combined(with: .offset(y: showingNowPlaying ? -12 : 12)))
@@ -48,7 +55,12 @@ struct AppShell: View {
         .onAppear {
             player.onNotice = { [toaster] message in toaster.show(message) }
             router.closeNowPlaying = closeNowPlaying
+            library.toaster = toaster
+            likes.toaster = toaster
+            likes.onChange = { [library] in library.reload() }
+            library.use(account: clerk.user?.id)
         }
+        .onChange(of: clerk.user?.id) { _, account in library.use(account: account) }
         // Nothing left to show (logged out).
         .onChange(of: player.track == nil) { _, empty in
             if empty { showingNowPlaying = false }
@@ -73,8 +85,9 @@ struct AppShell: View {
                 }
             }
             Tab("Library", systemImage: "books.vertical", value: AppTab.library) {
-                NavigationStack {
-                    ComingSoonView(title: "Library", systemImage: "books.vertical")
+                NavigationStack(path: $router.libraryPath) {
+                    LibraryView()
+                        .modifier(AppDestinations())
                 }
             }
             // Never shown: tapping it opens Explore.
@@ -130,18 +143,5 @@ private struct MiniPlayerSpot: ViewModifier {
                 }
             }
         }
-    }
-}
-
-// A tab that isn't built yet.
-struct ComingSoonView: View {
-    let title: String
-    let systemImage: String
-
-    var body: some View {
-        ContentUnavailableView(title, systemImage: systemImage, description: Text("Coming soon."))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.black)
-            .navigationTitle(title)
     }
 }

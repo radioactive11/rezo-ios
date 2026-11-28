@@ -55,6 +55,7 @@ struct DiscographyView: View {
                                 ReleaseTile(release: release, size: nil)
                             }
                             .buttonStyle(PressScale())
+                            .itemMenu(.album(MenuAlbum(id: release.id, title: release.title, artist: name, image: release.image)), showsArtist: false)
                         }
                     }
                     .id(filter)

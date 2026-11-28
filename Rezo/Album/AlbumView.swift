@@ -337,7 +337,7 @@ private struct SongRow: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .contextMenu { SongMenu(track: track, showsAlbum: false) }
+        .itemMenu(.track(track), showsAlbum: false)
         .accessibilityLabel("\(current && playing ? "Pause" : "Play") \(track.title), track \(entry.number)")
     }
 
@@ -433,6 +433,7 @@ private struct MoreBy: View {
                                         ReleaseTile(release: release, size: 150)
                                     }
                                     .buttonStyle(PressScale())
+                                    .itemMenu(.album(MenuAlbum(release, artist: model.artistName, artistId: model.artistId ?? "")))
                                 }
                             } else {
                                 ForEach(0..<3, id: \.self) { _ in

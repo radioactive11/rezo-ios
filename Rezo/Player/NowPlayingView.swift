@@ -53,6 +53,13 @@ struct NowPlayingView: View {
         .sheet(isPresented: $showingQueue) {
             QueueSheet()
         }
+        // The mini player's Lyrics.
+        .onAppear {
+            if router.lyricsRequested {
+                router.lyricsRequested = false
+                lyricsOn = true
+            }
+        }
         .task(id: player.track?.id) {
             guard let track = player.track else { return }
             lyrics = .loading

@@ -186,21 +186,18 @@ struct LyricsView: View {
     private func row(_ index: Int, ms: Double, moment: LyricMoment) -> some View {
         switch rows[index] {
         case .line(let line):
-            Button {
-                jump(toLine: line)
-            } label: {
-                LyricLineView(
-                    line: karaoke[line],
-                    text: texts[line],
-                    stopMs: stops[line],
-                    live: isLive(line, ms: ms),
-                    reduceMotion: reduceMotion
-                )
-                .equatable()
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(lines[line].text)
-            .accessibilityHint("Plays from this line")
+            LyricLineButton(
+                index: line,
+                karaoke: karaoke[line],
+                text: texts[line],
+                words: lines[line].text,
+                stopMs: stops[line],
+                live: isLive(line, ms: ms),
+                reduceMotion: reduceMotion,
+                track: player.track,
+                jump: jump(toLine:)
+            )
+            .equatable()
         case .gap(let nextIndex):
             let showing = LyricRow.current(moment) == rows[index]
             BreakDots(progress: LyricRow.gapProgress(moment, nextIndex: nextIndex))
@@ -440,6 +437,46 @@ private nonisolated enum LyricRow: Hashable {
     static func gapProgress(_ moment: LyricMoment, nextIndex: Int) -> Double {
         if case .gap(let progress, let at) = moment, at == nextIndex { return progress }
         return 0
+    }
+}
+
+// A line: tap to play from it, long-press for its menu (Share card, Copy, Play from here). Redrawn
+// only when what it shows changes, not every frame the list does.
+private struct LyricLineButton: View, Equatable {
+    let index: Int
+    let karaoke: KaraokeLine
+    let text: Text
+    // The line's words, for the menu and VoiceOver.
+    let words: String
+    let stopMs: Double
+    let live: Bool
+    let reduceMotion: Bool
+    let track: Track?
+    let jump: (Int) -> Void
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.index == b.index && a.karaoke == b.karaoke && a.stopMs == b.stopMs && a.live == b.live
+            && a.reduceMotion == b.reduceMotion && a.words == b.words && a.track?.id == b.track?.id
+    }
+
+    var body: some View {
+        let button = Button {
+            jump(index)
+        } label: {
+            LyricLineView(line: karaoke, text: text, stopMs: stopMs, live: live, reduceMotion: reduceMotion)
+                .equatable()
+        }
+        .buttonStyle(.plain)
+
+        Group {
+            if let track {
+                button.itemMenu(.lyric(LyricMenuLine(text: words, track: track) { jump(index) }))
+            } else {
+                button
+            }
+        }
+        .accessibilityLabel(words)
+        .accessibilityHint("Plays from this line")
     }
 }
 

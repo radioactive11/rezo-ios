@@ -3,7 +3,8 @@ import SwiftUI
 // The pieces a playlist's page is made of (handoff 25b).
 
 // A song: its cover (dimmed, with moving bars, while it's the one on), the title and artist, a
-// heart if you've liked it (tap to unlike) and ⋯ for its options. Tapping the row plays it.
+// heart if you've liked it (tap to unlike) and ⋯ for its options. Tapping the row plays it;
+// long-pressing it opens the song's menu.
 struct PlaylistSongRow: View {
     let song: PlaylistSong
     let current: Bool
@@ -83,6 +84,8 @@ struct PlaylistSongRow: View {
         .padding(.horizontal, 20)
         .contentShape(.rect)
         .onTapGesture(perform: play)
+        // Long-press: the song's menu, as everywhere (⋯ also has Remove from this playlist).
+        .itemMenu(.track(song.track))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
         .accessibilityAddTraits(.isButton)
@@ -419,11 +422,20 @@ struct OptionLabel: View {
 }
 
 // Add to another playlist: your playlists and the ones you've joined, ticked where the song
-// already is.
+// already is. Several songs (an album) are added together.
 struct AddToPlaylistSheet: View {
-    let track: Track
+    let tracks: [Track]
     // The playlist it's being added from.
     let excluding: String
+
+    init(track: Track, excluding: String = "") {
+        self.init(tracks: [track], excluding: excluding)
+    }
+
+    init(tracks: [Track], excluding: String = "") {
+        self.tracks = tracks
+        self.excluding = excluding
+    }
 
     @Environment(LibraryStore.self) private var library
     @Environment(Toaster.self) private var toaster
@@ -465,6 +477,8 @@ struct AddToPlaylistSheet: View {
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(34)
         .task {
+            // Ticks only make sense for one song.
+            guard tracks.count == 1, let track = tracks.first else { return }
             let found: [Playlist]? = try? await API.get("/api/v1/playlists", query: [URLQueryItem(name: "contains_am_id", value: track.id)])
             for playlist in found ?? [] {
                 contains[playlist.id] = playlist.containsTrack ?? false
@@ -505,21 +519,41 @@ struct AddToPlaylistSheet: View {
         }
         adding = playlist.id
         Task {
-            do {
-                let result: AddSongsResult = try await API.post(API.playlistPath(playlist.id, "/tracks"), body: AddSongsRequest(amIds: [track.id]))
-                if result.added?.isEmpty == false {
-                    toaster.show("Added to \(playlist.title)", seconds: 2.6)
-                } else if result.skipped?.first?.reason == "already_added" {
-                    toaster.show("Already in \(playlist.title)")
-                } else {
-                    toaster.show("\(track.title) can’t be added yet")
-                }
-                library.reload()
+            if await PlaylistAdding.add(tracks, to: playlist, library: library, toaster: toaster) {
                 dismiss()
-            } catch {
-                toaster.show(LibraryStore.message(for: error, fallback: "Couldn’t update. Try again."))
             }
             adding = nil
+        }
+    }
+}
+
+// Adds songs to one of your playlists and says how it went: "Added to Late nights", "Added 12
+// songs to Late nights", "Already in Late nights". False if it didn't reach the server.
+enum PlaylistAdding {
+    @discardableResult
+    static func add(_ tracks: [Track], to playlist: Playlist, library: LibraryStore, toaster: Toaster) async -> Bool {
+        guard !tracks.isEmpty else { return false }
+        do {
+            let result: AddSongsResult = try await API.post(
+                API.playlistPath(playlist.id, "/tracks"),
+                body: AddSongsRequest(amIds: tracks.map(\.id))
+            )
+            let added = result.added?.count ?? 0
+            let already = result.skipped?.filter { $0.reason == "already_added" }.count ?? 0
+            if added > 1 {
+                toaster.show("Added \(added) songs to \(playlist.title)", seconds: 2.6)
+            } else if added == 1 {
+                toaster.show("Added to \(playlist.title)", seconds: 2.6)
+            } else if already > 0 {
+                toaster.show("Already in \(playlist.title)")
+            } else {
+                toaster.show(tracks.count == 1 ? "\(tracks[0].title) can’t be added yet" : "These songs can’t be added yet")
+            }
+            library.reload()
+            return true
+        } catch {
+            toaster.show(LibraryStore.message(for: error, fallback: "Couldn’t update. Try again."))
+            return false
         }
     }
 }

@@ -18,6 +18,8 @@ struct AppShell: View {
     // Your playlists and artists, and the songs you've liked, shared by every tab.
     @State private var library = LibraryStore()
     @State private var likes = Likes()
+    // What long-press menus open once they close (sheets, confirmations).
+    @State private var itemActions = ItemActions()
     @Environment(Clerk.self) private var clerk
 
     var body: some View {
@@ -30,11 +32,14 @@ struct AppShell: View {
                     .zIndex(1)
             }
         }
+        // Inside the environment below, which it reads.
+        .modifier(ItemActionHost())
         .environment(toaster)
         .environment(spin)
         .environment(router)
         .environment(library)
         .environment(likes)
+        .environment(itemActions)
         .onChange(of: player.isPlaying, initial: true) { _, playing in
             if playing { spin.play() } else { spin.pause() }
         }
@@ -55,12 +60,15 @@ struct AppShell: View {
         .onAppear {
             player.onNotice = { [toaster] message in toaster.show(message) }
             router.closeNowPlaying = closeNowPlaying
+            router.openNowPlaying = openNowPlaying
             library.toaster = toaster
             likes.toaster = toaster
             likes.onChange = { [library] in library.reload() }
             library.use(account: clerk.user?.id)
         }
         .onChange(of: clerk.user?.id) { _, account in library.use(account: account) }
+        // Menus need your playlists (Add to playlist) and who you follow from the start.
+        .task { await library.load() }
         // Nothing left to show (logged out).
         .onChange(of: player.track == nil) { _, empty in
             if empty { showingNowPlaying = false }

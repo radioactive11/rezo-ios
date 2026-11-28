@@ -129,14 +129,55 @@ final class LibraryStore {
         }
     }
 
+    func isFollowing(_ artistId: String) -> Bool {
+        artists.contains { $0.amId == artistId }
+    }
+
+    // Your playlists you can add songs to, most recently changed first (the Add to playlist menu).
+    var recentPlaylists: [Playlist] {
+        addablePlaylists.sorted { $0.updated > $1.updated }
+    }
+
     // MARK: - Changes
 
+    // Follows the artist (from a menu). The server has no way to unfollow yet.
+    func follow(_ artist: Artist) async {
+        guard !isFollowing(artist.amId) else { return }
+        artists.insert(artist, at: 0)
+        do {
+            let result: FollowResult = try await API.post("/api/v1/artists/follow", body: [FollowRequest(artist)])
+            if (result.followed ?? []).contains(where: { $0.amId == artist.amId }) {
+                toaster.show("Following \(artist.title)", seconds: 2.6)
+                return
+            }
+            toaster.show("We couldn’t follow \(artist.title) right now")
+        } catch {
+            toaster.show("Couldn’t update. Try again.")
+        }
+        artists.removeAll { $0.amId == artist.amId }
+    }
+
+    // The artist page followed someone: they show in the library straight away.
+    func followed(_ artist: Artist) {
+        guard !isFollowing(artist.amId) else { return }
+        artists.insert(artist, at: 0)
+    }
+
     func togglePin(_ item: LibraryItem) {
-        if pins.contains(item.id) {
-            pins.remove(item.id)
+        togglePin(id: item.id)
+    }
+
+    func isPinned(_ playlist: Playlist) -> Bool {
+        pins.contains(LibraryItem.id(playlist))
+    }
+
+    // `id`: a LibraryItem's id ("playlist:…", "artist:…").
+    func togglePin(id: String) {
+        if pins.contains(id) {
+            pins.remove(id)
             toaster.show("Unpinned", seconds: 3.2)
         } else {
-            pins.insert(item.id)
+            pins.insert(id)
             toaster.show("Pinned to the top", seconds: 3.2)
         }
         UserDefaults.standard.set(Array(pins), forKey: pinsKey)

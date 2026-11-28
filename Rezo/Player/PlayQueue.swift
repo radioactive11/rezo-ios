@@ -134,6 +134,41 @@ nonisolated struct PlayQueue {
         upNext.removeAll { $0.id == id }
     }
 
+    // A song taken out of the queue, and where it was, so Undo can put it back.
+    struct Removed {
+        let item: Item
+        let wasQueued: Bool
+        let index: Int
+    }
+
+    // "Move to top": first in "In your queue", from there or from "Next from".
+    mutating func moveToTop(_ id: UUID) {
+        if let i = upNext.firstIndex(where: { $0.id == id }) {
+            upNext.insert(upNext.remove(at: i), at: 0)
+        } else if let i = remaining.firstIndex(where: { $0.id == id }) {
+            upNext.insert(remaining.remove(at: i), at: 0)
+        }
+    }
+
+    // "Remove from queue", from either list.
+    mutating func remove(_ id: UUID) -> Removed? {
+        if let i = upNext.firstIndex(where: { $0.id == id }) {
+            return Removed(item: upNext.remove(at: i), wasQueued: true, index: i)
+        }
+        if let i = remaining.firstIndex(where: { $0.id == id }) {
+            return Removed(item: remaining.remove(at: i), wasQueued: false, index: i)
+        }
+        return nil
+    }
+
+    mutating func restore(_ removed: Removed) {
+        if removed.wasQueued {
+            upNext.insert(removed.item, at: min(removed.index, upNext.count))
+        } else {
+            remaining.insert(removed.item, at: min(removed.index, remaining.count))
+        }
+    }
+
     // Moves the songs at `source` to just before position `destination` (as a list's drag-to-reorder
     // reports it).
     mutating func moveQueued(from source: IndexSet, to destination: Int) {

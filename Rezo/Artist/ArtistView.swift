@@ -104,6 +104,7 @@ private struct ArtistHero: View {
     let parallax: CGFloat
 
     @Environment(Player.self) private var player
+    @Environment(LibraryStore.self) private var library
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -157,7 +158,8 @@ private struct ArtistHero: View {
         let playingHere = fromHere && player.isPlaying
 
         return HStack(spacing: 10) {
-            if model.following {
+            // Followed here or from a menu elsewhere.
+            if model.following || library.isFollowing(model.id) {
                 // There's no unfollow yet, so this is a state rather than a button.
                 Label("Following", systemImage: "checkmark")
                     .font(.subheadline.weight(.semibold))
@@ -167,7 +169,10 @@ private struct ArtistHero: View {
             } else {
                 Button {
                     Haptics.tap()
-                    Task { await model.follow() }
+                    Task {
+                        await model.follow()
+                        if model.following, let artist = model.artist.value { library.followed(artist) }
+                    }
                 } label: {
                     Label("Follow", systemImage: "plus")
                         .font(.subheadline.weight(.semibold))

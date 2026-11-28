@@ -32,8 +32,12 @@ struct PlaylistView: View {
     // The title fades into the top bar past this point (the header's foot).
     private static let titleAt: CGFloat = 330
 
-    init(id: String) {
+    // Opened with Edit playlist from a menu: editing starts once it's loaded.
+    @State private var startsEditing: Bool
+
+    init(id: String, startsEditing: Bool = false) {
         _model = State(initialValue: PlaylistModel(id: id))
+        _startsEditing = State(initialValue: startsEditing)
     }
 
     var body: some View {
@@ -60,6 +64,10 @@ struct PlaylistView: View {
             model.library = library
             model.likes = likes
             await model.load(account: clerk.user?.id)
+            if startsEditing {
+                startsEditing = false
+                if model.playlist?.isMine == true, !model.isLiked { startEditing() }
+            }
         }
         .onChange(of: library.playlist(model.id)) { _, _ in model.refreshFromLibrary() }
         .sheet(item: $sheet, onDismiss: {
@@ -461,6 +469,7 @@ struct PlaylistView: View {
                     } play: {
                         player.play([track], at: 0, from: "Recommended")
                     }
+                    .itemMenu(.track(track))
                 }
             }
             .foregroundStyle(.white)

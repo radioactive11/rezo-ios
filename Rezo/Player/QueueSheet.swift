@@ -3,7 +3,7 @@ import SwiftUI
 // The queue, as a sheet over Now Playing (rezo-web's PhoneQueue): shuffle / repeat / autoplay, then
 // what's playing, the songs the user queued (✕ removes one; Edit lets you drag them into a new
 // order) and the rest of the list it plays from (+ moves one into the user's queue). Tap a song
-// to skip to it. Swipe the sheet down to close it.
+// to skip to it; long-press it for its menu. Swipe the sheet down to close it.
 struct QueueSheet: View {
     @Environment(Player.self) private var player
     @Environment(\.dismiss) private var dismiss
@@ -38,6 +38,7 @@ struct QueueSheet: View {
                 if let current = queue.nowPlaying {
                     Section {
                         QueueRow(track: current.track, current: true, playing: player.isPlaying)
+                            .itemMenu(.track(current.track))
                     } header: {
                         Heading(text: "Now playing")
                     }
@@ -60,6 +61,7 @@ struct QueueSheet: View {
                                 }
                             }
                         }
+                        .itemMenu(.queueItem(item))
                     }
                     .onMove { source, destination in player.moveQueued(from: source, to: destination) }
                     .onDelete { offsets in
@@ -94,6 +96,7 @@ struct QueueSheet: View {
                                     withAnimation(.rezo(0.25)) { player.promote(item.id) }
                                 }
                             }
+                            .itemMenu(.queueItem(item))
                             .moveDisabled(true)
                             .deleteDisabled(true)
                         }
@@ -130,6 +133,9 @@ struct QueueSheet: View {
             Color(hex: 0x18181B).opacity(0.9).background(.ultraThinMaterial)
         }
         .preferredColorScheme(.dark)
+        // A song's menu opens its sheets and notices over this one while it's up.
+        .modifier(ItemActionHost())
+        .modifier(SheetToasts())
     }
 
     // "Up next", how many songs and minutes are left, and a close button.

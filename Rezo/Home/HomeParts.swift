@@ -1,13 +1,11 @@
 import SwiftUI
 
 // An artist in "Your artists": their photo in a circle (an orange ring when picked) and their name.
-// Long-press to open their page.
+// Long-press for their menu, which can open their page.
 struct ArtistBubble: View {
     let artist: Artist
     let selected: Bool
     let action: () -> Void
-
-    @Environment(Router.self) private var router
 
     var body: some View {
         Button(action: action) {
@@ -37,13 +35,9 @@ struct ArtistBubble: View {
             .frame(width: 76)
         }
         .buttonStyle(PressScale())
-        .contextMenu {
-            Button("Go to artist", systemImage: "music.microphone") {
-                router.openArtist(artist.amId)
-            }
-        }
+        // A tap picks them here, so their menu also has Go to artist.
+        .itemMenu(.artist(artist), opensArtist: true)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityAction(named: "Go to artist") { router.openArtist(artist.amId) }
     }
 }
 
@@ -148,7 +142,7 @@ private struct TrendCard: View {
                 .clipShape(.rect(cornerRadius: 28))
         }
         .buttonStyle(PressScale())
-        .contextMenu { SongMenu(track: song.track) }
+        .itemMenu(.track(song.track))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(playLabel(song, current: current, playing: playing))
         .accessibilityAddTraits(.isButton)
@@ -212,7 +206,7 @@ private struct TrendRow: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white)
-        .contextMenu { SongMenu(track: song.track) }
+        .itemMenu(.track(song.track))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(playLabel(song, current: current, playing: playing))
         .accessibilityAddTraits(.isButton)

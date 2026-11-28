@@ -3,7 +3,7 @@ import SwiftUI
 // The mini player (iOS handoff 31c "Vinyl"), just above the tab bar once something plays. The cover
 // is a spinning vinyl disc that stops on pause; the glass behind is tinted with the record's
 // colours; then the title over the artist, and previous / play-pause in a progress ring / next.
-// Tapping it (or swiping it up) opens Now Playing; a long press offers Share. `compact` while the
+// Tapping it (or swiping it up) opens Now Playing; a long press opens its menu. `compact` while the
 // tab bar is shrunk: it shares the bar's row, so just the disc, the title and play/pause stay.
 struct MiniPlayer: View {
     let compact: Bool
@@ -34,11 +34,7 @@ struct MiniPlayer: View {
                     openFull()
                 }
             )
-            .contextMenu {
-                ShareLink(item: track.shareURL, subject: Text(track.title), message: Text("\(track.title) · \(track.artist)")) {
-                    Label("Share", systemImage: "square.and.arrow.up")
-                }
-            }
+            .itemMenu(.nowPlaying(track))
             .animation(.rezo(0.44), value: compact)
             .animation(.rezo(0.38), value: track.id)
             .dynamicTypeSize(...DynamicTypeSize.xLarge)

@@ -140,6 +140,13 @@ final class Player {
     // The song finished: on to the next one. At the very end it goes back to the start of this
     // one, paused, so Play plays it again.
     private func songEnded() {
+        // The sleep timer said "End of song": it stops here, back at the start of the song.
+        if sleepTimer == .endOfSong {
+            sleepTimer = nil
+            player.pause()
+            seek(to: 0)
+            return
+        }
         switch queue.advance() {
         case .play(let item): play(item)
         case .restart: restart()
@@ -189,6 +196,116 @@ final class Player {
         }
         queue.add(track)
         onNotice("Added to queue")
+    }
+
+    // A whole album or playlist with "Play next", in its own order. With nothing playing, it
+    // plays from `name`.
+    func playNext(_ tracks: [Track], from name: String) {
+        guard let first = tracks.first else { return }
+        guard track != nil else {
+            startList(tracks, shuffled: false, from: name)
+            return
+        }
+        if tracks.count == 1 { return playNext(first) }
+        for track in tracks.reversed() { queue.addNext(track) }
+        onNotice("Playing next")
+    }
+
+    // A whole album or playlist, last in the user's queue.
+    func addToQueue(_ tracks: [Track], from name: String) {
+        guard let first = tracks.first else { return }
+        guard track != nil else {
+            startList(tracks, shuffled: false, from: name)
+            return
+        }
+        if tracks.count == 1 { return addToQueue(first) }
+        for track in tracks { queue.add(track) }
+        onNotice("Added to queue")
+    }
+
+    // Play or Shuffle from a menu: the list from its first song (or a random one, with shuffle
+    // on), even if that song is the one playing.
+    func startList(_ tracks: [Track], shuffled: Bool, from name: String) {
+        guard !tracks.isEmpty else { return }
+        queue.shuffle = shuffled
+        let index = shuffled ? Int.random(in: tracks.indices) : 0
+        play(queue.play(from: tracks, at: index, name: name))
+    }
+
+    // Song radio for the song that's on: it keeps playing, and `tracks` come after it.
+    func continueWith(_ tracks: [Track], from name: String) {
+        guard !tracks.isEmpty else { return }
+        autoplayRequest += 1
+        findingMore = false
+        queue.continueWith(tracks, name: name)
+    }
+
+    // A queue song's menu: Play now.
+    func playNow(_ id: UUID) {
+        if queue.upNext.contains(where: { $0.id == id }) {
+            jump(toQueued: id)
+        } else {
+            jump(toRemaining: id)
+        }
+    }
+
+    // A queue song's menu: Move to top (first in "In your queue").
+    func moveToTop(_ id: UUID) {
+        queue.moveToTop(id)
+        onNotice("Moved to the top")
+    }
+
+    // A queue song's menu: Remove from queue. Gives back what puts it where it was (for Undo).
+    func removeFromQueue(_ id: UUID) -> (() -> Void)? {
+        guard let removed = queue.remove(id) else { return nil }
+        return { [weak self] in self?.queue.restore(removed) }
+    }
+
+    // MARK: - Sleep timer
+
+    // When the music stops by itself: after a while, or at the end of the song that's on.
+    enum SleepTimer: String, CaseIterable, Identifiable {
+        case minutes15 = "15 minutes"
+        case minutes30 = "30 minutes"
+        case hour = "1 hour"
+        case endOfSong = "End of song"
+
+        var id: String { rawValue }
+
+        var seconds: Double? {
+            switch self {
+            case .minutes15: 15 * 60
+            case .minutes30: 30 * 60
+            case .hour: 60 * 60
+            case .endOfSong: nil
+            }
+        }
+    }
+
+    private(set) var sleepTimer: SleepTimer?
+    @ObservationIgnored private var sleepTask: Task<Void, Never>?
+
+    // Sets the timer (or turns it off, with nil). Picking a new time starts it again.
+    func setSleepTimer(_ timer: SleepTimer?) {
+        sleepTask?.cancel()
+        sleepTask = nil
+        sleepTimer = timer
+        guard let timer else {
+            onNotice("Sleep timer off")
+            return
+        }
+        guard let seconds = timer.seconds else {
+            onNotice("Music stops after this song")
+            return
+        }
+        sleepTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, let self else { return }
+            self.sleepTask = nil
+            self.sleepTimer = nil
+            self.pause()
+        }
+        onNotice("Music stops in \(timer.rawValue)")
     }
 
     func promote(_ id: UUID) { queue.promote(id) }
@@ -249,6 +366,9 @@ final class Player {
         autoplayRequest += 1
         findingMore = false
         fetching = false
+        sleepTask?.cancel()
+        sleepTask = nil
+        sleepTimer = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
         itemObservers.removeAll()

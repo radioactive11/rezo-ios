@@ -19,9 +19,10 @@ struct AlbumRoute: Hashable {
     let id: String
 }
 
-// A playlist (Liked songs too), by its id.
+// A playlist (Liked songs too), by its id. `edit` opens it ready to edit (a menu's Edit playlist).
 struct PlaylistRoute: Hashable {
     let id: String
+    var edit = false
 }
 
 struct GenreRoute: Hashable {
@@ -47,6 +48,10 @@ final class Router {
     var searchFocusRequest: Bool?
     // Asks the app shell to put Now Playing away (when it opens a page).
     var closeNowPlaying: () -> Void = {}
+    // Asks the app shell to bring Now Playing up.
+    var openNowPlaying: () -> Void = {}
+    // Now Playing should turn its lyrics on when it next shows (the mini player's Lyrics).
+    var lyricsRequested = false
 
     // A tap in the tab bar. Explore opens with the search bar left alone (the keyboard down, and
     // back to Explore itself if nothing's typed). Search opens Explore at its top with the cursor in
@@ -74,8 +79,14 @@ final class Router {
         push(AlbumRoute(id: id))
     }
 
-    func openPlaylist(_ id: String) {
-        push(PlaylistRoute(id: id))
+    func openPlaylist(_ id: String, edit: Bool = false) {
+        push(PlaylistRoute(id: id, edit: edit))
+    }
+
+    // Now Playing with the lyrics showing.
+    func openLyrics() {
+        lyricsRequested = true
+        openNowPlaying()
     }
 
     private func push(_ route: some Hashable) {
@@ -99,7 +110,7 @@ struct AppDestinations: ViewModifier {
                 AlbumView(id: route.id)
             }
             .navigationDestination(for: PlaylistRoute.self) { route in
-                PlaylistView(id: route.id)
+                PlaylistView(id: route.id, startsEditing: route.edit)
             }
             .navigationDestination(for: GenreRoute.self) { route in
                 GenreView(genre: route.genre)

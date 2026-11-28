@@ -138,7 +138,7 @@ private struct PopularRow: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white)
-        .contextMenu { SongMenu(track: track, showsArtist: false) }
+        .itemMenu(.track(track), showsArtist: false)
         .accessibilityLabel("\(current && playing ? "Pause" : "Play") \(track.title)")
     }
 }
@@ -207,6 +207,7 @@ struct LatestReleaseCard: View {
             .background(Color(hex: 0x111113), in: .rect(cornerRadius: 22))
             .contentShape(.rect(cornerRadius: 22))
             .onTapGesture { router.openAlbum(release.id) }
+            .itemMenu(.album(MenuAlbum(release, artist: model.name, artistId: model.id)), showsArtist: false)
             .accessibilityAction(named: "Open \(release.title)") { router.openAlbum(release.id) }
             .padding(.horizontal, 16)
         }
@@ -261,6 +262,7 @@ struct DiscographyRail: View {
                                     ReleaseTile(release: release, size: 140)
                                 }
                                 .buttonStyle(PressScale())
+                                .itemMenu(.album(MenuAlbum(release, artist: model.name, artistId: model.id)), showsArtist: false)
                             }
                         } else {
                             ForEach(0..<3, id: \.self) { _ in
@@ -438,6 +440,7 @@ struct FansAlsoLike: View {
                                     .frame(width: 96)
                                 }
                                 .buttonStyle(PressScale())
+                                .itemMenu(.artist(artist))
                             }
                         } else {
                             ForEach(0..<4, id: \.self) { _ in

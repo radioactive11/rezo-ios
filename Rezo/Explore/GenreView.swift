@@ -303,6 +303,7 @@ private struct TopAlbumCard: View {
             .frame(width: 168, alignment: .leading)
         }
         .buttonStyle(PressScale())
+        .itemMenu(.album(MenuAlbum(album)))
         .accessibilityLabel("Number \(rank), \(album.name), \(album.artistName)")
         // Over the cover's bottom-right corner; outside the link, so tapping it doesn't open
         // the album.
@@ -348,6 +349,7 @@ private struct RankRow: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .itemMenu(.album(MenuAlbum(album)))
             AlbumPlayButton(album: album, model: model, glass: false)
         }
         .frame(minHeight: 62)

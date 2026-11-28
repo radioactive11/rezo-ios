@@ -77,6 +77,7 @@ private struct RecentList: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .itemMenu(ifAny: Self.subject(item))
 
             Button {
                 withAnimation(.rezo(0.25)) { recents.remove(item) }
@@ -102,6 +103,15 @@ private struct RecentList: View {
         case .song(_, let track):
             recents.add(item)
             player.play([track], at: 0, from: "Search")
+        }
+    }
+
+    private static func subject(_ item: RecentSearches.Item) -> MenuSubject? {
+        switch item {
+        case .query: nil
+        case .artist(let opened): .artist(Artist(amId: opened.id, title: opened.title, image: opened.image))
+        case .album(let opened): .album(MenuAlbum(id: opened.id, title: opened.title, artist: nil, image: opened.image ?? ""))
+        case .song(_, let track): .track(track)
         }
     }
 
@@ -172,6 +182,7 @@ private struct SearchResultsView: View {
                                 .frame(width: 84)
                             }
                             .buttonStyle(PressScale())
+                            .itemMenu(.artist(artist))
                         }
                     }
                 }
@@ -198,6 +209,7 @@ private struct SearchResultsView: View {
                                 .frame(width: 132, alignment: .leading)
                             }
                             .buttonStyle(PressScale())
+                            .itemMenu(.album(MenuAlbum(album)))
                         }
                     }
                 }
@@ -308,6 +320,7 @@ private struct TopResultCard: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .itemMenu(subject)
 
             Button(action: onPlay) {
                 Image(systemName: pause ? "pause.fill" : "play.fill")
@@ -322,6 +335,14 @@ private struct TopResultCard: View {
         .padding(14)
         .background(Color(hex: 0x111113), in: .rect(cornerRadius: 22))
         .padding(.horizontal, 16)
+    }
+
+    private var subject: MenuSubject {
+        switch top {
+        case .artist(let artist): .artist(artist)
+        case .album(let album): .album(MenuAlbum(album))
+        case .song(let track, _): .track(track)
+        }
     }
 
     private func describe() -> (String, String, String?, Bool, Bool) {
@@ -369,7 +390,7 @@ private struct ResultSongRow: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white)
-        .contextMenu { SongMenu(track: track) }
+        .itemMenu(.track(track))
         .accessibilityLabel("\(current && playing ? "Pause" : "Play") \(track.title) by \(track.artist)")
     }
 }

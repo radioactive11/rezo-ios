@@ -33,6 +33,23 @@ final class Likes {
         }
     }
 
+    // Songs a long-press menu may ask about, looked up together a moment after they show, so each
+    // menu's heart is right.
+    @ObservationIgnored private var wanted: Set<String> = []
+    @ObservationIgnored private var wantTask: Task<Void, Never>?
+
+    func want(_ id: String) {
+        guard !known.contains(id), wanted.insert(id).inserted else { return }
+        wantTask?.cancel()
+        wantTask = Task {
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            let ids = Array(wanted)
+            wanted = []
+            await load(ids)
+        }
+    }
+
     // Songs known to be liked (they're in Liked songs).
     func markLiked(_ ids: [String]) {
         known.formUnion(ids)

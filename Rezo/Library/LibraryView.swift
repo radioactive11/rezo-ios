@@ -13,7 +13,6 @@ struct LibraryView: View {
     @State private var filter: LibraryFilter?
     @State private var sort = LibrarySort.recents
     @State private var sheet: LibrarySheet?
-    @State private var deleting: Playlist?
 
     var body: some View {
         ScrollView {
@@ -52,18 +51,6 @@ struct LibraryView: View {
                 SortSheet(sort: $sort)
             case .invite(let id):
                 InviteSheet(playlistId: id)
-            }
-        }
-        .alert(
-            "Delete “\(deleting?.title ?? "")”?",
-            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-            presenting: deleting
-        ) { playlist in
-            Button("Delete", role: .destructive) { library.remove(playlist) }
-            Button("Cancel", role: .cancel) {}
-        } message: { playlist in
-            if playlist.memberCount > 0 {
-                Text("It’s deleted for everyone in it, too.")
             }
         }
     }
@@ -178,18 +165,7 @@ struct LibraryView: View {
             }
         }
         .buttonStyle(PressScale())
-        .contextMenu {
-            LibraryMenu(item: item, invite: { sheet = .invite($0.id) }, delete: { deleting = $0 })
-        } preview: {
-            LibraryRow(item: item, artSize: 60, horizontalPadding: 12)
-                .padding(.vertical, 5)
-                .frame(width: 360)
-                .background(Color(hex: 0x1C1C1E))
-                .environment(library)
-        }
-        .accessibilityActions {
-            LibraryMenu(item: item, invite: { sheet = .invite($0.id) }, delete: { deleting = $0 })
-        }
+        .itemMenu(ifAny: item.playlist.map(MenuSubject.playlist) ?? item.artist.map(MenuSubject.artist))
     }
 
     private var empty: some View {
@@ -251,54 +227,6 @@ private enum LibrarySheet: Identifiable {
         case .newPlaylist: "new"
         case .sort: "sort"
         case .invite(let id): "invite:\(id)"
-        }
-    }
-}
-
-// A long-press on an item (and the same actions for VoiceOver). Each appears only when it applies:
-// Pin; for your playlists Invite people, Make collaborative or Turn off invite link; Share (the
-// invite link, or the artist's page); Delete playlist (yours) or Leave playlist (someone else's).
-struct LibraryMenu: View {
-    let item: LibraryItem
-    let invite: (Playlist) -> Void
-    let delete: (Playlist) -> Void
-
-    @Environment(LibraryStore.self) private var library
-
-    var body: some View {
-        Button(item.pinned ? "Unpin" : "Pin", systemImage: item.pinned ? "pin.slash" : "pin") {
-            library.togglePin(item)
-        }
-        if let playlist = item.playlist, item.kind == .playlist {
-            if playlist.isMine {
-                Button("Invite people", systemImage: "person.badge.plus") { invite(playlist) }
-                if playlist.inviteCode != nil {
-                    Button("Turn off invite link", systemImage: "lock") {
-                        Task { await library.turnOffInvite(playlist) }
-                    }
-                } else if playlist.memberCount == 0 {
-                    Button("Make collaborative", systemImage: "person.3") {
-                        Task { await library.makeCollaborative(playlist) }
-                    }
-                }
-            }
-            if let url = playlist.inviteURL {
-                ShareLink(item: url, subject: Text(playlist.title), message: Text("Join “\(playlist.title)” on Rezo")) {
-                    Label("Share", systemImage: "square.and.arrow.up")
-                }
-            }
-            if playlist.isMine {
-                Button("Delete playlist", systemImage: "trash", role: .destructive) { delete(playlist) }
-            } else {
-                Button("Leave playlist", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-                    library.remove(playlist)
-                }
-            }
-        }
-        if let artist = item.artist {
-            ShareLink(item: AppConfig.siteURL.appending(path: "artist/\(artist.amId)"), subject: Text(artist.title)) {
-                Label("Share", systemImage: "square.and.arrow.up")
-            }
         }
     }
 }

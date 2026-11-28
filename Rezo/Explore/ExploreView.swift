@@ -228,7 +228,7 @@ private struct SongsChart: View {
                     ChartRow(rank: index + 1, current: track.id == player.track?.id, image: track.image, title: track.title, subtitle: track.artist)
                 }
                 .buttonStyle(.plain)
-                .contextMenu { SongMenu(track: track) }
+                .itemMenu(.track(track))
             }
         }
     }
@@ -268,6 +268,7 @@ private struct AlbumsChart: View {
                     ChartRow(rank: index + 1, current: player.track?.albumId == album.amId, image: album.image, title: album.name, subtitle: album.artistName)
                 }
                 .buttonStyle(.plain)
+                .itemMenu(.album(MenuAlbum(album)))
             }
         }
     }

@@ -11,11 +11,11 @@ import SwiftUI
 // replacing it, so nothing ever jumps. Lines due within 0.54s of each other move together, and the
 // view aims at the middle of the lines being sung, 37% of the way down.
 //
-// Each line: words and syllables (not letters) sit at 30% white until they're sung, then a
-// soft-edged white sweep crosses each one over its own duration, with a glow that blooms and fades,
-// a small stretch-and-settle, and a wave lifting through its letters. The sung line is full size,
-// the others 95%. All of it is worked out from the song's time on every frame and only drawn, so a
-// line wraps the same whether it's being sung or not.
+// Each line is drawn as braccato draws it (see KaraokeRenderer): words sit at 30% white until
+// they're sung, then light up letter by letter in time with the singing, glow, stretch a little, and
+// lift each letter as the light reaches it. The sung line is full size, the others 95%. All of it
+// is worked out from the song's time on every frame and only drawn, so a line wraps the same
+// whether it's being sung or not.
 //
 // Tapping a line jumps to it. Scrolling pauses the following; it picks up again 3.5s after the
 // scrolling stops, or on "Back to now".
@@ -367,8 +367,10 @@ private nonisolated struct Glide {
 nonisolated struct CubicBezier {
     private let ax, bx, cx, ay, by, cy: Double
 
-    // CSS "ease".
+    // CSS "ease", "ease-in-out" and "ease-out".
     static let ease = CubicBezier(0.25, 0.1, 0.25, 1)
+    static let easeInOut = CubicBezier(0.42, 0, 0.58, 1)
+    static let easeOut = CubicBezier(0, 0, 0.58, 1)
 
     init(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double) {
         cx = 3 * x1
@@ -545,39 +547,68 @@ private struct LyricLineView: View, Equatable {
 
     private func renderer(at songMs: Double?) -> KaraokeRenderer {
         guard let songMs else {
-            return KaraokeRenderer(parts: line.parts, ms: nil, fade: 0, scale: reduceMotion ? 1 : Self.restingScale, reduceMotion: reduceMotion, fontSize: Self.fontSize)
+            return KaraokeRenderer(
+                line: line, ms: nil, exited: false, fade: 0, scale: reduceMotion ? 1 : Self.restingScale,
+                reduceMotion: reduceMotion, fontSize: Self.fontSize
+            )
         }
         let at = songMs + line.leadMs
         let entered = CubicBezier.ease(clamp((at - line.startMs) / Self.scaleMs))
         let left = CubicBezier.ease(clamp((at - stopMs) / Self.scaleMs))
         let scale = reduceMotion ? 1 : Self.restingScale + (1 - Self.restingScale) * entered * (1 - left)
         let fade = 1 - CubicBezier.ease(clamp((at - stopMs) / Self.fadeOutMs))
-        return KaraokeRenderer(parts: line.parts, ms: at, fade: fade, scale: scale, reduceMotion: reduceMotion, fontSize: Self.fontSize)
+        return KaraokeRenderer(
+            line: line, ms: at, exited: at >= stopMs, fade: fade, scale: scale,
+            reduceMotion: reduceMotion, fontSize: Self.fontSize
+        )
     }
 
     private func clamp(_ value: Double) -> Double { min(max(value, 0), 1) }
 }
 
-// Draws a line of lyrics. Resting, every letter at 30% white. Sung, each timed piece (a word, or a
-// syllable of one) gets Better Lyrics' animation, worked out from the song's time so it moves
-// exactly with the music: a soft-edged white sweep across it over its own duration, a glow that
-// blooms and fades, a 2.5% stretch-and-settle, and a wave lifting through its letters (a long-held
-// piece's letters also swell). The whole line is drawn at its size (95% unless sung). Only the
-// drawing changes; the text's layout never does.
+// Draws a line of lyrics the way braccato (Better Lyrics' lyrics engine, which rezo-web's desktop
+// player and pop-out use, in its default look) draws it, worked out from the song's time on every
+// frame. Resting, every letter sits at 30% white. Once the line starts, each timed word:
+// - lights up letter by letter behind a soft edge that keeps pace with the word's own timing;
+// - glows, the glow shrinking away over 1.2× the word (at least 1.2s);
+// - stretches a little and settles (a word sung in syllables stretches as one);
+// - and lifts each letter as the light reaches it, cresting the moment that letter is fully lit,
+//   then settling slightly raised. A word held over 1.5s also swells as its letters rise.
+// A word with no timing of its own fades in, already lit. The whole line is drawn at its size (95%
+// unless sung). Only the drawing changes; the text's layout never does.
 private struct KaraokeRenderer: TextRenderer {
-    let parts: [KaraokeLine.Part]
+    let line: KaraokeLine
     // The song's time (with the highlight's lead), or nil for a resting line.
     let ms: Double?
+    // The line is no longer the sung one: its light is fading out.
+    let exited: Bool
     // How much of the sung look is left as a finished line fades back to dim, 0–1.
     let fade: Double
     let scale: CGFloat
     let reduceMotion: Bool
     let fontSize: CGFloat
 
-    // Better Lyrics: the highlight fades in over 0.33s; the glow lasts 1.2× the piece, at least 1.2s.
-    private static let fadeIn = 0.33
+    // braccato's numbers (its variables.css and engine.js). Sizes are in em.
+    private static let restingOpacity = 0.3
+    // A word with no timing of its own fades in over this long.
+    private static let fadeInMs = 330.0
+    // The glow: 0.8rem at braccato's 3rem type, shrinking to nothing over 1.2× the word, at least 1.2s.
+    private static let glowRadius = 0.8 / 3
     private static let glowRatio = 1.2
-    private static let glowMin = 1.2
+    private static let glowMinMs = 1200.0
+    // The light's soft edge, as a share of the word. Its leading edge runs this far behind the
+    // word's time, so the soft edge ends right where the word's time has got to.
+    private static let softEdge = 0.1
+    // Each letter's float: up 0.05em 40% of the way through, then down to rest 0.02em up.
+    private static let floatMs = 900.0
+    private static let crest = 0.4
+    private static let floatHeight = -0.05
+    private static let restHeight = -0.02
+    // Words held longer than this swell as their letters float.
+    private static let longWordMs = 1500.0
+    private static let swell = 1.11
+    // The word's stretch-and-settle.
+    private static let wobbleMs = 1000.0
 
     // Room around the text for the glow and the lifted letters.
     var displayPadding: EdgeInsets {
@@ -592,126 +623,188 @@ private struct KaraokeRenderer: TextRenderer {
             context.scaleBy(x: scale, y: scale)
             context.translateBy(x: 0, y: -middle)
         }
-        for line in layout {
-            for run in line {
-                guard let ms,
-                      let index = run[LyricPartAttribute.self]?.index,
-                      parts.indices.contains(index)
-                else {
-                    var dim = context
-                    dim.opacity = 0.3
-                    dim.draw(run)
-                    continue
-                }
-                drawSung(run, part: parts[index], ms: ms, in: context)
+        let runs = layout.flatMap { $0 }
+        let parts = line.parts
+        var resting = context
+        resting.opacity = Self.restingOpacity
+        // Nothing moves before the line starts (braccato starts a line's animations as it starts).
+        guard let ms, ms >= line.startMs else {
+            for run in runs { resting.draw(run) }
+            return
+        }
+        // How many letters each word has, and the box of each word on screen (which can be
+        // several timed syllables).
+        var letters = [Int](repeating: 0, count: parts.count)
+        var words = [CGRect](repeating: .null, count: line.groupCount)
+        for run in runs {
+            guard let index = run[LyricPartAttribute.self]?.index, parts.indices.contains(index) else { continue }
+            letters[index] += run.count
+            words[parts[index].group] = words[parts[index].group].union(run.typographicBounds.rect)
+        }
+        // Letters already drawn of each word, in case a word is split over runs.
+        var drawn = [Int](repeating: 0, count: parts.count)
+        for run in runs {
+            guard let index = run[LyricPartAttribute.self]?.index, parts.indices.contains(index) else {
+                resting.draw(run)
+                continue
             }
+            let part = parts[index]
+            drawSung(run, part: part, first: drawn[index], letters: letters[index], word: words[part.group], ms: ms, in: context)
+            drawn[index] += run.count
         }
     }
 
-    private func drawSung(_ run: Text.Layout.Run, part: KaraokeLine.Part, ms: Double, in context: GraphicsContext) {
-        let bounds = run.typographicBounds.rect
-        let length = max(part.endMs - part.startMs, 0)
-        let started = ms >= part.startMs
-        // Seconds since the piece started.
-        let since = (ms - part.startMs) / 1000
-        let progress = length > 0 ? min(max((ms - part.startMs) / length, 0), 1) : (started ? 1 : 0)
-        // The sweep's soft edge: white up to `lead`, clear from `trail` (from just before the piece
-        // to just past it).
-        let lead = bounds.minX + bounds.width * (-0.2 + 1.6 * progress)
-        let trail = bounds.minX + bounds.width * (-0.1 + 1.6 * progress)
-        let glow = started ? 1 - CubicBezier.ease(since / max(Self.glowMin, Self.glowRatio * length / 1000)) : 0
-        // The highlight fades in, and out with the line.
-        let reveal = started ? CubicBezier.ease(since / Self.fadeIn) * fade : 0
-        let wobble = reduceMotion ? (scale: 1.0, dx: 0.0) : Self.wobble(since)
+    // `first` is the run's first letter within its word, of `letters`.
+    private func drawSung(
+        _ run: Text.Layout.Run, part: KaraokeLine.Part, first: Int, letters: Int, word: CGRect, ms: Double,
+        in context: GraphicsContext
+    ) {
+        // Since the word started.
+        let t = ms - part.startMs
+        let length = part.durationMs
+        let count = max(letters, 1)
 
         var piece = context
-        piece.translateBy(x: bounds.midX + wobble.dx * fontSize, y: bounds.midY)
-        piece.scaleBy(x: wobble.scale, y: 1)
-        piece.translateBy(x: -bounds.midX, y: -bounds.midY)
+        if !reduceMotion {
+            let wobble = Self.wobble(ms - part.groupStartMs)
+            piece.translateBy(x: word.midX + wobble.dx * fontSize, y: word.midY)
+            piece.scaleBy(x: wobble.scale, y: 1)
+            piece.translateBy(x: -word.midX, y: -word.midY)
+        }
+        let floats = (0..<run.count).map { i in
+            reduceMotion ? (lift: 0.0, swell: 1.0) : Self.float(letter: first + i, of: count, length: length, at: t)
+        }
 
         var dim = piece
-        dim.opacity = 0.3
-        drawLetters(run, part: part, ms: ms, in: &dim)
-
-        guard reveal > 0 else { return }
-        var lit = piece
-        lit.opacity = reveal
-        let sweeping = lead < bounds.maxX
-        let glowing = glow > 0.001
-        // Swept and no longer glowing: plain white, drawn straight (no layer to build each frame).
-        guard sweeping || glowing else {
-            drawLetters(run, part: part, ms: ms, in: &lit)
-            return
-        }
-        if glowing {
-            lit.addFilter(.shadow(color: .white.opacity(0.5 * glow), radius: fontSize * 0.27 * glow))
-        }
-        lit.drawLayer { layer in
-            drawLetters(run, part: part, ms: ms, in: &layer)
-            guard sweeping else { return }
-            layer.blendMode = .destinationIn
-            layer.fill(
-                Path(bounds.insetBy(dx: -fontSize, dy: -fontSize)),
-                with: .linearGradient(
-                    Gradient(colors: [.white, .clear]),
-                    startPoint: CGPoint(x: lead, y: bounds.midY),
-                    endPoint: CGPoint(x: trail, y: bounds.midY)
-                )
-            )
-        }
-    }
-
-    // The piece's letters, each rising a little after the one before as it's sung. The lift eases
-    // away as the line fades, so the letters land back on the line without a snap.
-    private func drawLetters(_ run: Text.Layout.Run, part: KaraokeLine.Part, ms: Double, in context: inout GraphicsContext) {
-        guard !reduceMotion else {
-            context.draw(run)
-            return
-        }
-        let length = max(part.endMs - part.startMs, 0)
-        let long = length >= 900
-        let count = Double(max(run.count, 1))
+        dim.opacity = Self.restingOpacity
         for (i, letter) in run.enumerated() {
-            let start = part.startMs + length * Double(i) / count
-            let wave = Self.wave((ms - start) / 1000)
-            var moved = context
-            moved.translateBy(x: 0, y: wave.lift * fade * fontSize)
-            if long, wave.crest > 0 {
-                let box = letter.typographicBounds.rect
-                let swell = 1 + 0.11 * wave.crest
-                moved.translateBy(x: box.midX, y: box.maxY)
-                moved.scaleBy(x: swell, y: swell)
-                moved.translateBy(x: -box.midX, y: -box.maxY)
+            place(letter, floats[i], in: dim).draw(letter)
+        }
+
+        // The light: a timed word's shows the moment it starts; an untimed one fades in.
+        guard t >= 0 else { return }
+        let timed = length > 0
+        let shown = (timed ? 1 : CubicBezier.ease(t / Self.fadeInMs)) * fade
+        guard shown > 0.001 else { return }
+        // How far the light's leading edge has got, counted in the word's letters. Untimed words, and
+        // every word once the line is over, are lit through.
+        let reach = timed && !exited ? Double(count) * min(max(t / length - Self.softEdge, -0.2), 1.4) : .infinity
+        let edge = Self.softEdge * Double(count)
+        let glowFor = timed ? max(length * Self.glowRatio, Self.glowMinMs) : Self.glowMinMs
+        let glow = exited ? 0 : 1 - CubicBezier.ease(t / glowFor)
+        let glowing = glow > 0.001
+        let sweeping = reach > Double(first) - edge && reach < Double(first + run.count)
+
+        var lit = piece
+        lit.opacity = shown
+        if glowing {
+            lit.addFilter(.shadow(color: .white.opacity(0.5), radius: Self.glowRadius * glow * fontSize))
+        }
+        // Glowing or part-lit, the word is drawn as one layer (one glow around it all); otherwise straight.
+        if glowing || sweeping {
+            lit.drawLayer { layer in
+                drawLit(run, floats: floats, first: first, reach: reach, edge: edge, in: layer)
             }
-            moved.draw(letter)
+        } else {
+            drawLit(run, floats: floats, first: first, reach: reach, edge: edge, in: lit)
         }
     }
 
-    // Better Lyrics' word wobble over 1s: a 2.5% stretch and a 0.05em nudge, peaking at 12.5%,
-    // settled by 75%.
+    // The run's letters in white, each lit as far as the light has reached it, behind its soft edge.
+    private func drawLit(
+        _ run: Text.Layout.Run, floats: [(lift: Double, swell: Double)], first: Int, reach: Double, edge: Double,
+        in context: GraphicsContext
+    ) {
+        for (i, letter) in run.enumerated() {
+            // How much of the letter is lit, in its own widths: from not reached yet (-edge) to all of it (1).
+            let lit = min(max(reach - Double(first + i), -edge), 1)
+            guard lit > -edge else { continue }
+            let placed = place(letter, floats[i], in: context)
+            guard lit < 1 else {
+                placed.draw(letter)
+                continue
+            }
+            let box = letter.typographicBounds.rect
+            placed.drawLayer { layer in
+                layer.draw(letter)
+                layer.blendMode = .destinationIn
+                layer.fill(
+                    Path(box.insetBy(dx: -fontSize, dy: -fontSize)),
+                    with: .linearGradient(
+                        Gradient(colors: [.white, .clear]),
+                        startPoint: CGPoint(x: box.minX + lit * box.width, y: box.midY),
+                        endPoint: CGPoint(x: box.minX + (lit + edge) * box.width, y: box.midY)
+                    )
+                )
+            }
+        }
+    }
+
+    // A letter moved to where its float has it. The float eases back to rest as a finished line
+    // fades, so the letters land back on the line without a snap.
+    private func place(_ letter: Text.Layout.RunSlice, _ float: (lift: Double, swell: Double), in context: GraphicsContext) -> GraphicsContext {
+        guard float.lift != 0 || float.swell != 1 else { return context }
+        var placed = context
+        placed.translateBy(x: 0, y: float.lift * fade * fontSize)
+        let swell = 1 + (float.swell - 1) * fade
+        if swell != 1 {
+            // From the letter's middle.
+            let box = letter.typographicBounds.rect
+            placed.translateBy(x: box.midX, y: box.midY)
+            placed.scaleBy(x: swell, y: swell)
+            placed.translateBy(x: -box.midX, y: -box.midY)
+        }
+        return placed
+    }
+
+    // Where letter `index` of a word's `count` is in its float, `t` ms into the word (braccato's
+    // planLetterWave). Each letter crests the moment the light has lit all of it. When the light
+    // crosses a letter quicker than the float takes to rise, the letter starts rising before the
+    // light gets there (on a short word, before the word itself starts); when slower, it starts as
+    // the light touches it and rises more slowly. A word with no timing floats all its letters at once.
+    static func float(letter index: Int, of count: Int, length: Double, at t: Double) -> (lift: Double, swell: Double) {
+        let rise = floatMs * crest
+        var start = 0.0
+        var duration = floatMs
+        if length > 0 {
+            let touched = length * Double(index) / Double(count)
+            let lit = touched + max(length * (1 / Double(count) + softEdge), 1)
+            if lit - rise > touched {
+                start = touched
+                duration = (lit - touched) / crest
+            } else {
+                start = lit - rise
+            }
+        }
+        let progress = (t - start) / duration
+        guard progress > 0 else { return (0, 1) }
+        let peak = length > longWordMs ? swell : 1
+        if progress < crest {
+            let k = CubicBezier.easeInOut(progress / crest)
+            return (floatHeight * k, 1 + (peak - 1) * k)
+        }
+        if progress < 1 {
+            let k = CubicBezier.easeOut((progress - crest) / (1 - crest))
+            return (floatHeight + (restHeight - floatHeight) * k, peak + (1 - peak) * k)
+        }
+        return (restHeight, 1)
+    }
+
+    // braccato's word wobble over 1s (on an "ease" clock): a 2.5% stretch and a 0.05em nudge,
+    // peaking an eighth of the way through, settled by three quarters.
     static func wobble(_ t: Double) -> (scale: Double, dx: Double) {
-        guard t > 0, t < 0.75 else { return (1, 0) }
-        let k = t < 0.125 ? easeInOut(t / 0.125) : 1 - easeOut((t - 0.125) / 0.625)
+        guard t > 0 else { return (1, 0) }
+        let clock = CubicBezier.ease(min(t / wobbleMs, 1))
+        let k: Double
+        if clock < 0.125 {
+            k = clock / 0.125
+        } else if clock < 0.75 {
+            k = 1 - CubicBezier.easeInOut((clock - 0.125) / 0.625)
+        } else {
+            k = 0
+        }
         return (1 + 0.025 * k, 0.05 * k)
     }
-
-    // Better Lyrics' letter wave over 0.9s: up 0.05em, then easing most of the way back, resting
-    // 0.02em up. `crest` (0–1–0) is how near the top it is.
-    static func wave(_ t: Double) -> (lift: Double, crest: Double) {
-        guard t > 0 else { return (0, 0) }
-        if t < 0.36 {
-            let k = easeInOut(t / 0.36)
-            return (-0.05 * k, k)
-        }
-        if t < 0.9 {
-            let k = easeOut((t - 0.36) / 0.54)
-            return (-0.05 + 0.03 * k, 1 - k)
-        }
-        return (-0.02, 0)
-    }
-
-    private static func easeInOut(_ x: Double) -> Double { x * x * (3 - 2 * x) }
-    private static func easeOut(_ x: Double) -> Double { 1 - (1 - x) * (1 - x) }
 }
 
 // Marks which timed piece of the line a stretch of text belongs to.
@@ -719,24 +812,31 @@ private struct LyricPartAttribute: TextAttribute {
     let index: Int
 }
 
-// A line of lyrics cut into its timed pieces, as one text. With word timing, the pieces are the
-// lyrics' own words or syllables ("al" "lll" "one" stay one word on screen); anything between them
-// (spaces, punctuation) goes with the piece before. Without it, the pieces are the line's words,
-// sharing its time by their length.
+// A line of lyrics cut into words the way rezo-web hands it to braccato and braccato cuts it, as one
+// text. With word timing, each timed word (or syllable) takes the spaces and punctuation after it
+// (anything before the first goes with the first), and is then split at its spaces, its time shared
+// by letter count. Without it, each word lights up 50ms after the one before, from the line's start.
+// Syllables with no space between them ("al" "lll" "one") make one word on screen.
 nonisolated struct KaraokeLine: Hashable {
     struct Piece: Hashable {
         let text: String
-        // Which entry of `parts` it belongs to.
-        let part: Int
+        // Which entry of `parts` it is; nil for spaces.
+        let part: Int?
     }
 
     struct Part: Hashable {
         let startMs: Double
-        let endMs: Double
+        // 0 for a word with no timing of its own.
+        let durationMs: Double
+        // Which word on screen it's in, and when that word starts.
+        let group: Int
+        let groupStartMs: Double
     }
 
     let pieces: [Piece]
     let parts: [Part]
+    // How many words on screen.
+    let groupCount: Int
     // When the line (or its first word, if earlier) starts.
     let startMs: Double
     // How far ahead of the audio the highlight runs, which reads as in time (Better Lyrics'
@@ -745,79 +845,120 @@ nonisolated struct KaraokeLine: Hashable {
 
     static let wordTimedLeadMs = 150.0
     static let lineTimedLeadMs = 115.0
+    // braccato: without word timing, each word lights up this long after the one before.
+    private static let wordStaggerMs = 50.0
 
     init(_ line: LyricLine) {
-        if let timed = Self.wordTimed(line) {
-            (pieces, parts) = timed
-            leadMs = Self.wordTimedLeadMs
-        } else {
-            (pieces, parts) = Self.lineTimed(line)
-            leadMs = Self.lineTimedLeadMs
+        let wordTimed = Self.wordTimed(line)
+        leadMs = wordTimed == nil ? Self.lineTimedLeadMs : Self.wordTimedLeadMs
+
+        var pieces: [Piece] = []
+        var parts: [Part] = []
+        // The word on screen being built, and when it started (nil between words).
+        var group = 0
+        var groupStart: Double?
+        for span in wordTimed ?? Self.lineTimed(line) {
+            let tokens = Self.tokens(span.text)
+            // Letters as JavaScript counts them, so the times match the web's.
+            let letters = tokens.filter { !$0.isSpace }.reduce(0) { $0 + $1.text.utf16.count }
+            var cursor = 0
+            for token in tokens {
+                if token.isSpace {
+                    pieces.append(Piece(text: token.text, part: nil))
+                    if groupStart != nil {
+                        group += 1
+                        groupStart = nil
+                    }
+                    continue
+                }
+                let size = token.text.utf16.count
+                let start = span.startMs + (span.durationMs * Double(cursor) / Double(letters)).rounded()
+                let end = span.startMs + (span.durationMs * Double(cursor + size) / Double(letters)).rounded()
+                cursor += size
+                let wordStart = groupStart ?? start
+                groupStart = wordStart
+                pieces.append(Piece(text: token.text, part: parts.count))
+                parts.append(Part(startMs: start, durationMs: end - start, group: group, groupStartMs: wordStart))
+            }
         }
+        self.pieces = pieces
+        self.parts = parts
+        groupCount = parts.last.map { $0.group + 1 } ?? 0
         startMs = min(line.startMs, parts.first?.startMs ?? line.startMs)
     }
 
-    // The whole line as one text, each piece marked with its part.
+    // The whole line as one text, each word marked with its part.
     @MainActor
     var text: Text {
         pieces.reduce(Text(verbatim: "")) { text, piece in
-            Text("\(text)\(Text(verbatim: piece.text).customAttribute(LyricPartAttribute(index: piece.part)))")
+            let next = Text(verbatim: piece.text)
+            guard let part = piece.part else { return Text("\(text)\(next)") }
+            return Text("\(text)\(next.customAttribute(LyricPartAttribute(index: part)))")
         }
     }
 
-    // Nil when the line has no word timing or the words don't match its text.
-    private static func wordTimed(_ line: LyricLine) -> ([Piece], [Part])? {
+    // A timed stretch of the line's text.
+    private struct Span {
+        var text: String
+        let startMs: Double
+        let durationMs: Double
+    }
+
+    private struct Token {
+        var text: String
+        let isSpace: Bool
+    }
+
+    // rezo-web's wordParts (lib/player/braccato.ts). Nil when the line has no word timing or the
+    // words don't match its text.
+    private static func wordTimed(_ line: LyricLine) -> [Span]? {
         let text = line.text
         guard let words = line.words?.filter({ !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }),
               !words.isEmpty
         else { return nil }
 
-        var pieces: [Piece] = []
-        var parts: [Part] = []
+        var spans: [Span] = []
         var cursor = text.startIndex
         for word in words {
             let wordText = word.text.trimmingCharacters(in: .whitespaces)
             guard let found = text.range(of: wordText, range: cursor..<text.endIndex) else { return nil }
-            if found.lowerBound > cursor {
-                // Before the first piece it goes with the first one.
-                pieces.append(Piece(text: String(text[cursor..<found.lowerBound]), part: max(parts.count - 1, 0)))
+            let between = String(text[cursor..<found.lowerBound])
+            let span = Span(text: wordText, startMs: word.startMs, durationMs: max(0, word.endMs - word.startMs))
+            if spans.isEmpty {
+                // Before the first word it goes with the first one.
+                spans.append(Span(text: between + wordText, startMs: span.startMs, durationMs: span.durationMs))
+            } else {
+                spans[spans.count - 1].text += between
+                spans.append(span)
             }
-            pieces.append(Piece(text: wordText, part: parts.count))
-            parts.append(Part(startMs: word.startMs, endMs: word.endMs))
             cursor = found.upperBound
         }
-        if cursor < text.endIndex {
-            pieces.append(Piece(text: String(text[cursor...]), part: parts.count - 1))
-        }
-        return (pieces, parts)
+        spans[spans.count - 1].text += text[cursor...]
+        return spans
     }
 
-    private static func lineTimed(_ line: LyricLine) -> ([Piece], [Part]) {
-        // Each word with the spaces after it.
-        var words: [String] = []
-        for character in line.text {
-            if let last = words.last?.last, last.isWhitespace, !character.isWhitespace {
-                // A letter after spaces starts the next word.
-                words.append(String(character))
-            } else if words.isEmpty {
-                words.append(String(character))
+    // braccato's buildLineSyncedParts: every word untimed, each 50ms after the one before.
+    private static func lineTimed(_ line: LyricLine) -> [Span] {
+        var index = 0
+        return tokens(line.text).map { token in
+            let span = Span(text: token.text, startMs: line.startMs + wordStaggerMs * Double(index), durationMs: 0)
+            if !token.isSpace { index += 1 }
+            return span
+        }
+    }
+
+    // The text cut into runs of spaces and runs of everything else.
+    private static func tokens(_ text: String) -> [Token] {
+        var tokens: [Token] = []
+        for character in text {
+            let isSpace = character.isWhitespace
+            if let last = tokens.last, last.isSpace == isSpace {
+                tokens[tokens.count - 1].text.append(character)
             } else {
-                // More of the same word, or the spaces after it.
-                words[words.count - 1].append(character)
+                tokens.append(Token(text: String(character), isSpace: isSpace))
             }
         }
-        let letters = Double(words.reduce(0) { $0 + $1.filter { !$0.isWhitespace }.count })
-        let span = max(line.endMs - line.startMs, 0)
-        var at = line.startMs
-        var pieces: [Piece] = []
-        var parts: [Part] = []
-        for word in words {
-            let length = letters > 0 ? span * Double(word.filter { !$0.isWhitespace }.count) / letters : 0
-            pieces.append(Piece(text: word, part: parts.count))
-            parts.append(Part(startMs: at, endMs: at + length))
-            at += length
-        }
-        return (pieces, parts)
+        return tokens
     }
 }
 

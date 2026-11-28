@@ -10,65 +10,18 @@ struct MiniPlayer: View {
     let openFull: () -> Void
 
     @Environment(Player.self) private var player
-    // The height iOS gives the bar. Everything keeps the design's proportions of it (62pt tall,
-    // or 50pt shrunk), so the disc always sits concentric with the bar's rounded left end: the same
-    // space above, below and to the left of it. Shrunk, the ring does the same at the right end.
-    @State private var height: CGFloat = 62
 
     var body: some View {
         if let track = player.track {
-            let design: CGFloat = compact ? 50 : 62
-            let scale = height / design
-            let discInset = (compact ? 7 : 8) * scale
-            let disc = height - discInset * 2
-            let ring = (compact ? 38 : 42) * scale
-            let trailing = compact ? (height - ring) / 2 : 9 * scale
-
-            HStack(spacing: (compact ? 8 : 10) * scale) {
-                Disc(track: track, size: disc)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 6) {
-                        Text(track.title)
-                            .font(.system(size: 14, weight: .semibold))
-                            .tracking(-0.14)
-                        if player.onPreview { PreviewBadge() }
-                    }
-                    if !compact {
-                        Group {
-                            if let error = player.error {
-                                Text(error).foregroundStyle(.danger)
-                            } else {
-                                Text(track.artist).foregroundStyle(.white.opacity(0.62))
-                            }
-                        }
-                        .font(.system(size: 12.5))
-                        .transition(.opacity)
-                    }
-                }
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // The new song's title and artist rise in.
-                .id(track.id)
-                .transition(.opacity.combined(with: .offset(y: 4)))
-
-                if !compact {
-                    SkipButton(systemImage: "backward.fill", label: "Previous") { player.previous() }
-                        .transition(.opacity)
-                }
-                ProgressRing(size: ring)
-                if !compact {
-                    SkipButton(systemImage: "forward.fill", label: "Next") { player.next() }
-                        .transition(.opacity)
-                }
+            // Sized from the height iOS gives the bar in the same pass that lays it out, so the disc
+            // and text move in the same frame as the bar when it shrinks or grows. (Saving the
+            // measured height and redrawing afterwards left them a frame behind.)
+            GeometryReader { proxy in
+                content(track, height: max(proxy.size.height, 1))
             }
-            .padding(.leading, discInset)
-            .padding(.trailing, trailing)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .foregroundStyle(.white)
             .background { TintedGlass(track: track) }
             .contentShape(.capsule)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .onTapGesture {
                 Haptics.tap()
                 openFull()
@@ -98,6 +51,60 @@ struct MiniPlayer: View {
             .accessibilityAction(named: "Previous") { player.previous() }
             .accessibilityAction(named: "Open player", openFull)
         }
+    }
+
+    // Everything keeps the design's proportions of the bar's height (62pt tall, or 50pt shrunk), so
+    // the disc always sits concentric with the bar's rounded left end: the same space above, below
+    // and to the left of it. Shrunk, the ring does the same at the right end.
+    private func content(_ track: Track, height: CGFloat) -> some View {
+        let design: CGFloat = compact ? 50 : 62
+        let scale = height / design
+        let discInset = (compact ? 7 : 8) * scale
+        let disc = height - discInset * 2
+        let ring = (compact ? 38 : 42) * scale
+        let trailing = compact ? (height - ring) / 2 : 9 * scale
+
+        return HStack(spacing: (compact ? 8 : 10) * scale) {
+            Disc(track: track, size: disc)
+
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(track.title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .tracking(-0.14)
+                    if player.onPreview { PreviewBadge() }
+                }
+                if !compact {
+                    Group {
+                        if let error = player.error {
+                            Text(error).foregroundStyle(.danger)
+                        } else {
+                            Text(track.artist).foregroundStyle(.white.opacity(0.62))
+                        }
+                    }
+                    .font(.system(size: 12.5))
+                    .transition(.opacity)
+                }
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // The new song's title and artist rise in.
+            .id(track.id)
+            .transition(.opacity.combined(with: .offset(y: 4)))
+
+            if !compact {
+                SkipButton(systemImage: "backward.fill", label: "Previous") { player.previous() }
+                    .transition(.opacity)
+            }
+            ProgressRing(size: ring)
+            if !compact {
+                SkipButton(systemImage: "forward.fill", label: "Next") { player.next() }
+                    .transition(.opacity)
+            }
+        }
+        .padding(.leading, discInset)
+        .padding(.trailing, trailing)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // "Now playing, Kill Bill by SZA, paused, 0:48 of 2:33".

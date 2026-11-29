@@ -31,39 +31,47 @@ nonisolated enum LockScreenMotion {
         return Shape.allCases.filter { keys.contains($0.key) }
     }
 
+    // The picture the lock screen shows before the video plays, and whenever it can't play it.
+    struct Still: @unchecked Sendable {
+        let image: UIImage
+        // The video's first frame (else the album's cover).
+        let fromVideo: Bool
+    }
+
     // The album's moving cover in one shape. The songs of an album share it, so moving to the
-    // next song doesn't start it over. `cover` is the album's still, or `coverURL` when it isn't
-    // loaded yet.
+    // next song doesn't start it over. `still` is made beforehand (`still(album:shape:cover:)`), so
+    // it's handed over the moment the lock screen asks, as Apple asks; the video is saved when it's
+    // first asked for.
     @available(iOS 26, *)
-    static func artwork(album: String, shape: Shape, stream: URL, cover: UIImage?, coverURL: URL?) -> MPMediaItemAnimatedArtwork {
+    static func artwork(album: String, shape: Shape, stream: URL, still: Still) -> MPMediaItemAnimatedArtwork {
         MPMediaItemAnimatedArtwork(
-            artworkID: "album-\(album)-\(shape.rawValue)",
-            previewImageRequestHandler: { _ in
-                await preview(album: album, shape: shape, cover: cover, coverURL: coverURL)
-            },
+            // The still is part of what the lock screen remembers under this name, so a different
+            // still gets a different name.
+            artworkID: "album-\(album)-\(shape.rawValue)-\(still.fromVideo ? "frame" : "cover")",
+            // Asked for as the phone locks, while the app is leaving the screen, and kept for the
+            // Always On screen (which shows it instead of the video). Too slow or failed here means
+            // a black Always On screen.
+            previewImageRequestHandler: { _ in still.image },
             videoAssetFileURLRequestHandler: { size in
                 await MotionFiles.shared.file(album: album, shape: shape, stream: stream, pixels: Int(size.width))
             }
         )
     }
 
-    // The still shown until the video plays. It has to be the video's shape, or the lock screen
-    // drops the moving cover: the video's first frame once it's saved; before that, the album's
-    // cover (its middle, 3 wide by 4 tall, for the tall one).
-    private static func preview(album: String, shape: Shape, cover: UIImage?, coverURL: URL?) async -> UIImage? {
+    // Makes the still. It has to be the video's shape, or the lock screen drops the moving cover:
+    // the video's first frame if it's saved already; else the album's cover (its middle, 3 wide by
+    // 4 tall, for the tall one). Drawn ahead of time, so handing it over takes no work.
+    static func still(album: String, shape: Shape, cover: UIImage) async -> Still? {
         if let saved = MotionFiles.saved(album: album, shape: shape) {
             let frames = AVAssetImageGenerator(asset: AVURLAsset(url: saved))
             frames.appliesPreferredTrackTransform = true
             if let first = try? await frames.image(at: .zero) {
-                return UIImage(cgImage: first.image)
+                let image = UIImage(cgImage: first.image)
+                return Still(image: await image.byPreparingForDisplay() ?? image, fromVideo: true)
             }
         }
-        var still = cover
-        if still == nil, let coverURL, let (data, _) = try? await URLSession.shared.data(from: coverURL) {
-            still = UIImage(data: data)
-        }
-        guard let still else { return nil }
-        return shape == .tall ? tallMiddle(of: still) : still
+        guard let image = shape == .tall ? tallMiddle(of: cover) : cover else { return nil }
+        return Still(image: await image.byPreparingForDisplay() ?? image, fromVideo: false)
     }
 
     private static func tallMiddle(of image: UIImage) -> UIImage? {

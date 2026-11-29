@@ -609,23 +609,30 @@ final class Player {
         motionLoading = album
         Task {
             defer { if motionLoading == album { motionLoading = nil } }
-            // A failed look-up is tried again at the next play, pause or skip.
-            guard let covers = await AlbumMotion.covers(forAlbum: album) else { return }
-            let picture = artwork?.image == image ? artwork?.picture : nil
+            // A failed look-up (or cover download) is tried again at the next play, pause or skip.
+            guard let covers = await AlbumMotion.covers(forAlbum: album),
+                  let picture = await coverPicture(image)
+            else { return }
             var arts: [String: AnyObject] = [:]
             for shape in LockScreenMotion.shapes {
-                guard let stream = shape == .tall ? covers.tall : covers.square else { continue }
-                arts[shape.key] = LockScreenMotion.artwork(
-                    album: album,
-                    shape: shape,
-                    stream: stream,
-                    cover: picture,
-                    coverURL: Artwork.url(image, pixels: Self.lockScreenPixels)
-                )
+                guard let stream = shape == .tall ? covers.tall : covers.square,
+                      let still = await LockScreenMotion.still(album: album, shape: shape, cover: picture)
+                else { continue }
+                arts[shape.key] = LockScreenMotion.artwork(album: album, shape: shape, stream: stream, still: still)
             }
             motion = (album, arts)
             if self.track?.albumId == album { updateNowPlaying() }
         }
+    }
+
+    // The album cover at the lock screen's size: the one already loaded for the lock screen, else
+    // downloaded now.
+    private func coverPicture(_ image: String) async -> UIImage? {
+        if let artwork, artwork.image == image { return artwork.picture }
+        guard let url = Artwork.url(image, pixels: Self.lockScreenPixels),
+              let (data, _) = try? await URLSession.shared.data(from: url)
+        else { return nil }
+        return UIImage(data: data)
     }
 
     // The lock screen's cover size: it fills the screen's width (1320 pixels on the largest

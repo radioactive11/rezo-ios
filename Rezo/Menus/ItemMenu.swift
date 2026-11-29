@@ -352,12 +352,13 @@ struct ItemMenu: View {
         return MenuContent(palette: [play, shuffle, next, share ?? queue], groups: [first, second, last])
     }
 
-    // Share card · Copy · Play from here. (No Make a tee or Report a lyric problem yet.)
+    // Share card (the lyric card picker, with this line picked) · Copy · Play from here. (No Make a
+    // tee or Report a lyric problem yet.)
     private func lyricMenu(_ line: LyricMenuLine) -> MenuContent {
         MenuContent(
             palette: [
                 MenuAction(id: "card", label: "Share card", short: "Card", icon: "photo.on.rectangle", kind: .run {
-                    actions.shareCard(line, toaster: toaster)
+                    actions.sheet = .lyricCard(LyricCardRequest(track: line.track, lyrics: line.lyrics, atMs: line.startMs))
                 }),
                 MenuAction(id: "copy", label: "Copy", icon: "doc.on.doc", kind: .run {
                     UIPasteboard.general.string = line.text

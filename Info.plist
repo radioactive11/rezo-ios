@@ -11,5 +11,8 @@
 	     screens, as smooth as scrolling. Without it, iPhone caps them at 60. -->
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<!-- Shown when Save image first asks to add a lyric card to Photos (add only, no reading). -->
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Rezo saves the lyric cards you make to your photos.</string>
 </dict>
 </plist>

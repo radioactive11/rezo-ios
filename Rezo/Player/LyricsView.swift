@@ -195,6 +195,7 @@ struct LyricsView: View {
                 live: isLive(line, ms: ms),
                 reduceMotion: reduceMotion,
                 track: player.track,
+                lyrics: lines,
                 jump: jump(toLine:)
             )
             .equatable()
@@ -452,6 +453,8 @@ private struct LyricLineButton: View, Equatable {
     let live: Bool
     let reduceMotion: Bool
     let track: Track?
+    // The song's lyrics (the same for every line of a song, so not compared), for Share card.
+    let lyrics: [LyricLine]
     let jump: (Int) -> Void
 
     static func == (a: Self, b: Self) -> Bool {
@@ -470,7 +473,7 @@ private struct LyricLineButton: View, Equatable {
 
         Group {
             if let track {
-                button.itemMenu(.lyric(LyricMenuLine(text: words, track: track) { jump(index) }))
+                button.itemMenu(.lyric(LyricMenuLine(text: words, track: track, startMs: lyrics[index].startMs, lyrics: lyrics) { jump(index) }))
             } else {
                 button
             }

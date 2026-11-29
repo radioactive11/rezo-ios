@@ -15,6 +15,7 @@ struct NowPlayingView: View {
     @Environment(Player.self) private var player
     @Environment(Toaster.self) private var toaster
     @Environment(Router.self) private var router
+    @Environment(ItemActions.self) private var itemActions
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var lyrics = LyricsState.loading
     // The album's moving cover, when it has one.
@@ -249,13 +250,21 @@ struct NowPlayingView: View {
                     .frame(width: 48, height: 40)
                     .accessibilityLabel("AirPlay")
                 Spacer()
-                ShareLink(item: track.shareURL, subject: Text(track.title), message: Text("\(track.title) · \(track.artist)")) {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 20))
-                        .foregroundStyle(.white.opacity(0.72))
-                        .frame(width: 48, height: 40)
+                // While the lyrics show, Share makes a lyric card, starting on the line being sung.
+                if lyricsOn, case .ready(let lines) = lyrics {
+                    Button {
+                        Haptics.tap()
+                        itemActions.sheet = .lyricCard(LyricCardRequest(track: track, lyrics: lines, atMs: player.currentTime() * 1000))
+                    } label: {
+                        shareIcon
+                    }
+                    .accessibilityLabel("Share lyrics as a card")
+                } else {
+                    ShareLink(item: track.shareURL, subject: Text(track.title), message: Text("\(track.title) · \(track.artist)")) {
+                        shareIcon
+                    }
+                    .accessibilityLabel("Share \(track.title)")
                 }
-                .accessibilityLabel("Share \(track.title)")
                 Spacer()
                 ActionButton(systemImage: "list.bullet", label: "Up next", on: showingQueue) {
                     Haptics.tap()
@@ -264,6 +273,13 @@ struct NowPlayingView: View {
             }
             .padding(.top, 14)
         }
+    }
+
+    private var shareIcon: some View {
+        Image(systemName: "square.and.arrow.up")
+            .font(.system(size: 20))
+            .foregroundStyle(.white.opacity(0.72))
+            .frame(width: 48, height: 40)
     }
 
     // MARK: - Swipe down to close

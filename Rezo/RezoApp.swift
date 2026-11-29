@@ -6,6 +6,8 @@ import SwiftUI
 struct RezoApp: App {
     init() {
         Geist.register()
+        // The lyric cards' other faces (Geist Mono, Anton, Instrument Serif, Caveat).
+        CardFonts.register()
         // Keep covers on disk, so screens fill in fast and still show art when offline.
         URLCache.shared = URLCache(memoryCapacity: 50_000_000, diskCapacity: 200_000_000)
         Clerk.configure(publishableKey: AppConfig.clerkPublishableKey)

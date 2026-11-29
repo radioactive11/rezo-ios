@@ -16,6 +16,8 @@ final class ItemActions {
         case pickPlaylist([Track])
         case invite(String)
         case share([Any])
+        // Share card: the lyric card picker.
+        case lyricCard(LyricCardRequest)
 
         var id: String {
             switch self {
@@ -23,6 +25,7 @@ final class ItemActions {
             case .pickPlaylist: "pick"
             case .invite(let id): "invite:\(id)"
             case .share: "share"
+            case .lyricCard: "lyricCard"
             }
         }
     }
@@ -54,24 +57,6 @@ final class ItemActions {
     func confirm(_ title: String, message: String? = nil, button: String, action: @escaping () -> Void) {
         confirmation = Confirmation(title: title, message: message, button: button, action: action)
     }
-
-    // A lyric as an image to share: the line over the song's cover.
-    func shareCard(_ line: LyricMenuLine, toaster: Toaster) {
-        Task {
-            var cover: UIImage?
-            if let url = Artwork.url(line.track.image, pixels: 1200),
-               let (data, _) = try? await URLSession.shared.data(from: url) {
-                cover = UIImage(data: data)
-            }
-            let renderer = ImageRenderer(content: LyricCard(text: line.text, track: line.track, cover: cover))
-            renderer.scale = 3
-            guard let image = renderer.uiImage else {
-                toaster.show("Couldn’t make the card. Try again.")
-                return
-            }
-            sheet = .share([image])
-        }
-    }
 }
 
 // Shows ItemActions' sheets and confirmations from this screen. On the app and on the queue sheet.
@@ -102,6 +87,10 @@ struct ItemActionHost: ViewModifier {
                 case .share(let items):
                     ShareSheet(items: items)
                         .presentationDetents([.medium, .large])
+                case .lyricCard(let request):
+                    LyricCardSheet(request: request)
+                        .presentationDetents([.large])
+                        .presentationBackground(.black)
                 }
             }
             .confirmationDialog(
@@ -117,70 +106,6 @@ struct ItemActionHost: ViewModifier {
             }
             .onAppear { actions.addHost(id) }
             .onDisappear { actions.removeHost(id) }
-    }
-}
-
-// The lyric card: the line big and bold over the blurred cover, with the cover, song and artist
-// under it, and Rezo's name. 360×450pt, drawn at 3× (1080×1350, a portrait post).
-private struct LyricCard: View {
-    let text: String
-    let track: Track
-    let cover: UIImage?
-
-    var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            Group {
-                if let cover {
-                    Image(uiImage: cover)
-                        .resizable()
-                        .scaledToFill()
-                        .blur(radius: 30)
-                        .saturation(1.5)
-                } else {
-                    Color(hex: 0x1C1C1E)
-                }
-            }
-            .frame(width: 360, height: 450)
-            .clipped()
-            .overlay(LinearGradient(colors: [.black.opacity(0.25), .black.opacity(0.7)], startPoint: .top, endPoint: .bottom))
-
-            VStack(alignment: .leading, spacing: 0) {
-                Text(text)
-                    .font(.system(size: 30, weight: .bold))
-                    .tracking(-0.6)
-                    .lineSpacing(2)
-                    .minimumScaleFactor(0.5)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                HStack(spacing: 10) {
-                    Group {
-                        if let cover {
-                            Image(uiImage: cover).resizable().scaledToFill()
-                        } else {
-                            Color(hex: 0x2C2C2E)
-                        }
-                    }
-                    .frame(width: 40, height: 40)
-                    .clipShape(.rect(cornerRadius: 6))
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(track.title)
-                            .font(.system(size: 14, weight: .semibold))
-                        Text(track.artist)
-                            .font(.system(size: 13))
-                            .foregroundStyle(.white.opacity(0.7))
-                    }
-                    .lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text("Rezo")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.8))
-                }
-                .padding(.top, 20)
-            }
-            .foregroundStyle(.white)
-            .padding(28)
-        }
-        .frame(width: 360, height: 450)
-        .environment(\.colorScheme, .dark)
     }
 }
 

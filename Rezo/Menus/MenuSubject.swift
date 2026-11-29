@@ -55,10 +55,12 @@ extension MenuAlbum {
 }
 
 // A line of the lyrics, the song it's from, and how to jump to it (the lyrics' own jump, which
-// scrolls them there too).
+// scrolls them there too). The song's lyrics and when the line starts, for Share card.
 struct LyricMenuLine {
     let text: String
     let track: Track
+    let startMs: Double
+    let lyrics: [LyricLine]
     let playFromHere: () -> Void
 }
 

@@ -1,10 +1,9 @@
 import ClerkKit
 import SwiftUI
 
-// The signed-in app: Home, Explore and Library tabs, with Search in its own circle (iOS home
-// handoff; rezo-web's phone TabBar). Search opens Explore with the cursor in the search bar at its
-// top. Each tab keeps its own stack of pages (Router). Scrolling down shrinks the tab bar on iOS 26
-// and later. Once
+// The signed-in app: Home and Library tabs, with Search in its own circle (iOS home handoff;
+// rezo-web's phone TabBar). Search is Explore and search in one page. Each tab keeps its own stack
+// of pages (Router). Scrolling down shrinks the tab bar on iOS 26 and later. Once
 // something plays, the mini player sits just above the tab bar; tapping it slides Now Playing up
 // over the whole screen.
 struct AppShell: View {
@@ -77,18 +76,12 @@ struct AppShell: View {
 
     private var tabs: some View {
         @Bindable var router = router
-        // Taps go through the router, which turns Search into Explore.
+        // Taps go through the router, which decides where Search puts the cursor.
         let selection = Binding(get: { router.tab }, set: { router.select($0) })
         return TabView(selection: selection) {
             Tab("Home", systemImage: "house.fill", value: AppTab.home) {
                 NavigationStack(path: $router.homePath) {
                     HomeView()
-                        .modifier(AppDestinations())
-                }
-            }
-            Tab("Explore", systemImage: "safari", value: AppTab.explore) {
-                NavigationStack(path: $router.explorePath) {
-                    ExploreView()
                         .modifier(AppDestinations())
                 }
             }
@@ -98,9 +91,11 @@ struct AppShell: View {
                         .modifier(AppDestinations())
                 }
             }
-            // Never shown: tapping it opens Explore.
             Tab(value: AppTab.search, role: .search) {
-                Color.black
+                NavigationStack(path: $router.searchPath) {
+                    SearchView()
+                        .modifier(AppDestinations())
+                }
             }
         }
         .modifier(MinimizeTabBarOnScroll())

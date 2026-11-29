@@ -1,80 +1,15 @@
-import ClerkKit
 import Observation
 import SwiftUI
 
-// Explore and Search in one page (iOS Explore + Search handoff 22c "Editorial", as rezo-web's phone
-// Explore builds it): a large title with the search bar under it, then Apple's top playlists as
-// paging cards, the charts as cards of their top three, and the genre tiles. Tapping the search bar
-// (or the tab bar's Search button) swaps the page for recent searches, then live results as you
-// type; Cancel brings Explore back. Scrolling puts the keyboard away. Pull down to refresh.
+// Explore, as the Search page shows it while nothing's typed (iOS Explore + Search handoff 22c
+// "Editorial", as rezo-web's phone Explore builds it): Apple's top playlists as paging cards, the
+// charts as cards of their top three, and the genre tiles.
 // Not here until the API has the data: new releases (the top playlists take their place), regional
 // charts and moods. Top playlists say so when tapped until their page is built.
-struct ExploreView: View {
-    @State private var model = ExploreModel()
-    @State private var search = SearchModel()
-    @State private var recents = RecentSearches()
-    @FocusState private var searchFocused: Bool
-    @Environment(Router.self) private var router
-    @Environment(Clerk.self) private var clerk
+struct ExploreFeed: View {
+    let model: ExploreModel
 
     var body: some View {
-        @Bindable var router = router
-        ScrollView {
-            Group {
-                if router.searchOpen {
-                    SearchContent(model: search, recents: recents)
-                } else {
-                    explore
-                }
-            }
-            .padding(.top, 8)
-            .padding(.bottom, 40)
-        }
-        .scrollIndicators(.hidden)
-        .scrollDismissesKeyboard(.immediately)
-        .background(.black)
-        .navigationTitle("Explore")
-        .navigationBarTitleDisplayMode(.large)
-        .searchable(
-            text: $search.query,
-            isPresented: $router.searchOpen,
-            placement: .navigationBarDrawer(displayMode: .always),
-            prompt: "Artists, songs, albums"
-        )
-        .searchFocused($searchFocused)
-        .onSubmit(of: .search) {
-            // Search on the keyboard: the query goes into Recent.
-            let text = search.trimmed
-            if !text.isEmpty { recents.add(.query(text)) }
-        }
-        .task { await model.load() }
-        .refreshable {
-            // Only Explore itself reloads; results keep themselves up to date as you type.
-            if !router.searchOpen { await model.load(again: true) }
-        }
-        .onAppear {
-            recents.use(account: clerk.user?.id)
-            focusAsAsked()
-        }
-        .onChange(of: clerk.user?.id) { _, account in recents.use(account: account) }
-        .onChange(of: router.searchFocusRequest) { _, _ in focusAsAsked() }
-    }
-
-    // Does what the tab bar asked: the cursor into the search bar (Search), or out of it
-    // (Explore), closing search too when nothing's typed.
-    private func focusAsAsked() {
-        guard let focus = router.searchFocusRequest else { return }
-        router.searchFocusRequest = nil
-        if focus {
-            router.searchOpen = true
-            searchFocused = true
-        } else {
-            searchFocused = false
-            if search.trimmed.isEmpty { router.searchOpen = false }
-        }
-    }
-
-    private var explore: some View {
         VStack(alignment: .leading, spacing: 28) {
             switch model.trending {
             case .loading:

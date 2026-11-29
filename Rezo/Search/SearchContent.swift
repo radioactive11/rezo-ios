@@ -1,16 +1,22 @@
 import SwiftUI
 
-// What the search bar at the top of Explore shows while it's open (iOS Explore + Search handoff
-// 22c, as rezo-web's phone search builds it): Recent while the bar is empty, then live results as
-// you type: the top result, up to four songs, and rails of artists and albums.
+// What the Search page shows (iOS Explore + Search handoff 22c, as rezo-web's phone search builds
+// it): while the bar is empty, Recent (if there's anything in it) and then `browse` (Explore); as
+// you type, live results: the top result, up to four songs, and rails of artists and albums.
 // Not here until the API has them: playlists in results and dictation.
-struct SearchContent: View {
+struct SearchContent<Browse: View>: View {
     let model: SearchModel
     let recents: RecentSearches
+    @ViewBuilder let browse: Browse
 
     var body: some View {
         if model.trimmed.isEmpty {
-            RecentList(recents: recents) { text in model.query = text }
+            VStack(alignment: .leading, spacing: 28) {
+                if !recents.items.isEmpty {
+                    RecentList(recents: recents) { text in model.query = text }
+                }
+                browse
+            }
         } else {
             SearchResultsView(model: model, recents: recents)
         }
@@ -27,23 +33,14 @@ private struct RecentList: View {
     @Environment(Player.self) private var player
 
     var body: some View {
-        if recents.items.isEmpty {
-            Text("Search for artists, songs and albums.")
-                .font(.subheadline)
-                .foregroundStyle(.gray400)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-        } else {
-            VStack(alignment: .leading, spacing: 0) {
-                SearchHeading(title: "Recent") {
-                    Button("Clear") { withAnimation(.rezo(0.25)) { recents.clear() } }
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.pulse500)
-                }
-                ForEach(recents.items.prefix(6)) { item in
-                    row(item)
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            SearchHeading(title: "Recent") {
+                Button("Clear") { withAnimation(.rezo(0.25)) { recents.clear() } }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.pulse500)
+            }
+            ForEach(recents.items.prefix(6)) { item in
+                row(item)
             }
         }
     }

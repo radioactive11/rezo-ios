@@ -1,11 +1,10 @@
 import Observation
 import SwiftUI
 
-// The app's tabs. Search is the tab bar's search circle: it opens Explore with the cursor in the
-// search bar at its top, and never stays selected itself.
+// The app's tabs. Search is the tab bar's search circle: the Search page, which shows Explore (and
+// your recent searches) until you type.
 enum AppTab: Hashable {
     case home
-    case explore
     case library
     case search
 }
@@ -39,13 +38,11 @@ struct AllGenresRoute: Hashable {}
 final class Router {
     private(set) var tab = AppTab.home
     var homePath = NavigationPath()
-    var explorePath = NavigationPath()
+    var searchPath = NavigationPath()
     var libraryPath = NavigationPath()
-    // The search bar at the top of Explore is open (showing recent searches or results).
-    var searchOpen = false
-    // A change to the cursor in that search bar for Explore to make: true puts it there (and the
-    // keyboard up), false takes it away. Explore clears it once it's done.
-    var searchFocusRequest: Bool?
+    // Asks the Search page to put the cursor in its search bar (and the keyboard up). The page
+    // clears it once it's done.
+    var searchFocusRequested = false
     // Asks the app shell to put Now Playing away (when it opens a page).
     var closeNowPlaying: () -> Void = {}
     // Asks the app shell to bring Now Playing up.
@@ -53,20 +50,15 @@ final class Router {
     // Now Playing should turn its lyrics on when it next shows (the mini player's Lyrics).
     var lyricsRequested = false
 
-    // A tap in the tab bar. Explore opens with the search bar left alone (the keyboard down, and
-    // back to Explore itself if nothing's typed). Search opens Explore at its top with the cursor in
-    // the search bar.
+    // A tap in the tab bar. Search opens as you left it (with any page you opened from it), and puts
+    // the cursor in the search bar when the Search page itself is showing. Tapping Search again
+    // while you're on it goes back to the Search page.
     func select(_ new: AppTab) {
-        switch new {
-        case .search:
-            explorePath = NavigationPath()
-            tab = .explore
-            searchOpen = true
-            searchFocusRequest = true
-        case .explore:
-            if tab != .explore { searchFocusRequest = false }
-            tab = .explore
-        case .home, .library:
+        if new == .search {
+            if tab == .search { searchPath = NavigationPath() }
+            tab = .search
+            if searchPath.isEmpty { searchFocusRequested = true }
+        } else {
             tab = new
         }
     }
@@ -92,7 +84,7 @@ final class Router {
     private func push(_ route: some Hashable) {
         closeNowPlaying()
         switch tab {
-        case .explore, .search: explorePath.append(route)
+        case .search: searchPath.append(route)
         case .home: homePath.append(route)
         case .library: libraryPath.append(route)
         }

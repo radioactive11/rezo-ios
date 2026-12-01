@@ -1,0 +1,42 @@
+# Makes a release people can install. Push a version tag and GitHub builds Rezo.ipa, writes the
+# SideStore/AltStore install list (source.json) and publishes both on the repo's Releases page:
+#
+#   git tag v1.0.0 && git push origin v1.0.0
+#
+# The tag sets the version people see (1.0.0); each run gets the next build number.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # to publish the release
+
+jobs:
+  release:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      # The app needs Xcode 26.1 or newer; use the newest finished (non-beta) one on the machine.
+      - name: Pick Xcode
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | grep -iv beta | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+
+      - name: Build Rezo.ipa
+        run: VERSION="${GITHUB_REF_NAME#v}" BUILD="$GITHUB_RUN_NUMBER" scripts/build-ipa.sh
+
+      - name: Write the install list
+        run: |
+          python3 scripts/make-source.py build/ipa/Rezo.ipa --repo "$GITHUB_REPOSITORY" --tag "$GITHUB_REF_NAME" > build/ipa/source.json
+          cp Rezo/Assets.xcassets/AppIcon.appiconset/AppIcon.png build/ipa/icon.png
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" build/ipa/Rezo.ipa build/ipa/source.json build/ipa/icon.png \
+            --title "Rezo ${GITHUB_REF_NAME#v}" --generate-notes

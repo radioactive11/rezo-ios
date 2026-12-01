@@ -7,6 +7,13 @@ enum AppConfig {
     // to ship in the app.
     static let clerkPublishableKey = "pk_live_Y2xlcmsucmV6b25hbmNlLmluJA"
 
+    // Where Google or Discord sends you back after signing in. Clerk's default is
+    // "<the app's ID>://callback", but every copy installed with SideStore or AltStore gets a
+    // different app ID, so the app uses this one fixed address instead. It has to be on the
+    // production Clerk instance's "Allowlist for mobile SSO redirect" (Native applications page).
+    static let signInReturnScheme = "rezo"
+    static let signInReturnURL = "\(signInReturnScheme)://callback"
+
     // The live rezo-srv, which accepts sign-ins from that Clerk instance.
     static let apiBaseURL = URL(string: "https://api.rezonance.in")!
 

@@ -13,28 +13,36 @@ struct MiniPlayer: View {
 
     var body: some View {
         if let track = player.track {
-            // Sized from the height iOS gives the bar in the same pass that lays it out, so the disc
-            // and text move in the same frame as the bar when it shrinks or grows. (Saving the
-            // measured height and redrawing afterwards left them a frame behind.)
-            GeometryReader { proxy in
-                content(track, height: max(proxy.size.height, 1))
+            ZStack {
+                // Tapping, swiping up and the long-press menu live on an empty layer under the bar's
+                // contents, which let touches through to it (all but the buttons). With the menu on
+                // the contents themselves, they moved a frame behind the bar as it shrank or grew
+                // (seen on the iPhone, 2026-12-03).
+                Color.clear
+                    .contentShape(.capsule)
+                    .onTapGesture {
+                        Haptics.tap()
+                        openFull()
+                    }
+                    // Swiping it up opens Now Playing too.
+                    .gesture(
+                        DragGesture(minimumDistance: 12).onEnded { drag in
+                            guard drag.translation.height < -24, abs(drag.translation.height) > abs(drag.translation.width) else { return }
+                            Haptics.tap()
+                            openFull()
+                        }
+                    )
+                    .itemMenu(.nowPlaying(track))
+
+                // Sized from the height iOS gives the bar in the same pass that lays it out, so the
+                // disc and text move in the same frame as the bar when it shrinks or grows. (Saving
+                // the measured height and redrawing afterwards left them a frame behind.)
+                GeometryReader { proxy in
+                    content(track, height: max(proxy.size.height, 1))
+                }
             }
             .foregroundStyle(.white)
             .background { TintedGlass(track: track) }
-            .contentShape(.capsule)
-            .onTapGesture {
-                Haptics.tap()
-                openFull()
-            }
-            // Swiping it up opens Now Playing too.
-            .gesture(
-                DragGesture(minimumDistance: 12).onEnded { drag in
-                    guard drag.translation.height < -24, abs(drag.translation.height) > abs(drag.translation.width) else { return }
-                    Haptics.tap()
-                    openFull()
-                }
-            )
-            .itemMenu(.nowPlaying(track))
             .animation(.rezo(0.44), value: compact)
             .animation(.rezo(0.38), value: track.id)
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -62,6 +70,7 @@ struct MiniPlayer: View {
 
         return HStack(spacing: (compact ? 8 : 10) * scale) {
             Disc(track: track, size: disc)
+                .allowsHitTesting(false)
 
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
@@ -84,6 +93,7 @@ struct MiniPlayer: View {
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .allowsHitTesting(false)
             // The new song's title and artist rise in.
             .id(track.id)
             .transition(.opacity.combined(with: .offset(y: 4)))

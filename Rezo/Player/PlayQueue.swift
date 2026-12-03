@@ -2,13 +2,16 @@ import Foundation
 
 // What plays next, as on rezo-web (lib/player/queue.ts). Order of play: "In your queue" (songs the
 // user added with Play next / Add to queue) first, then the rest of the list the current song was
-// played from ("Next from: …"), then autoplay (similar music, found by the Player).
+// played from ("Next from: …"), then autoplay's similar songs ("Autoplay · similar songs", which
+// SimilarSongs adds as soon as the queue is nearly out).
 // "Previous" restarts the song if it's more than 3 seconds in, otherwise goes back one.
 nonisolated struct PlayQueue {
     // A song's place in the queue. The same song can be queued twice, so each place has its own id.
     struct Item: Identifiable {
         let id = UUID()
         let track: Track
+        // Autoplay picked it, not the user.
+        var suggested = false
     }
 
     enum Repeat {
@@ -23,7 +26,7 @@ nonisolated struct PlayQueue {
         case play(Item)
         // Start the current song over.
         case restart
-        // Nothing left: find similar music (autoplay is on).
+        // Nothing left: wait for similar songs (autoplay is on).
         case needsAutoplay
         // Nothing left, and autoplay is off.
         case end
@@ -31,6 +34,9 @@ nonisolated struct PlayQueue {
 
     private static let historyLimit = 50
     private static let restartAfterSec = 3.0
+
+    // The heading over autoplay's songs, and "Playing from" while one is on.
+    static let suggestionsName = "Autoplay · similar songs"
 
     // Oldest first.
     private(set) var history: [Item] = []
@@ -42,9 +48,21 @@ nonisolated struct PlayQueue {
     private(set) var contextName = ""
     private(set) var contextTracks: [Track] = []
     private(set) var remaining: [Item] = []
+    // "Autoplay · similar songs": they play once the list is done.
+    private(set) var suggested: [Item] = []
     var shuffle = false
-    var repeatMode = Repeat.off
-    var autoplay = true
+    private(set) var repeatMode = Repeat.off
+    private(set) var autoplay = true
+
+    // Repeat keeps the queue going for ever, so it never runs out.
+    var keepsGoing: Bool {
+        repeatMode == .one || (repeatMode == .all && !contextTracks.isEmpty)
+    }
+
+    // Songs still to play after the current one before the queue runs out.
+    var songsLeft: Int {
+        upNext.count + remaining.count + suggested.count
+    }
 
     // Plays `tracks[index]`; the songs after it come next. The user's own queue is kept.
     mutating func play(from tracks: [Track], at index: Int, name: String) -> Item {
@@ -54,6 +72,8 @@ nonisolated struct PlayQueue {
         contextName = name
         contextTracks = tracks
         remaining = tracks[(index + 1)...].map { Item(track: $0) }
+        // Found for the old list.
+        suggested = []
         return item
     }
 
@@ -78,17 +98,31 @@ nonisolated struct PlayQueue {
             nowPlaying = item
             return .play(item)
         }
+
+        // The list is done: autoplay's songs take over, and the list is left behind.
+        if !suggested.isEmpty {
+            pushHistory()
+            let item = suggested.removeFirst()
+            nowPlaying = item
+            leaveList()
+            return .play(item)
+        }
         return autoplay ? .needsAutoplay : .end
     }
 
-    // "Previous": the song to play, and whether it's the current one starting over.
+    // "Previous": the song to play, and whether it's the current one starting over. The current
+    // song goes back to the top of "In your queue" (or of the suggestions, if it was one).
     mutating func goBack(elapsedSec: Double) -> (item: Item, restart: Bool)? {
         guard let current = nowPlaying else { return nil }
         if elapsedSec > Self.restartAfterSec || history.isEmpty {
             return (current, true)
         }
         let previous = history.removeLast()
-        upNext.insert(current, at: 0)
+        if current.suggested {
+            suggested.insert(current, at: 0)
+        } else {
+            upNext.insert(current, at: 0)
+        }
         nowPlaying = previous
         return (previous, false)
     }
@@ -114,6 +148,19 @@ nonisolated struct PlayQueue {
         return item
     }
 
+    // Tapping a song in "Autoplay · similar songs": everything above it is skipped (the user's
+    // queue, the rest of the list, earlier suggestions).
+    mutating func jumpToSuggested(_ id: UUID) -> Item? {
+        guard let i = suggested.firstIndex(where: { $0.id == id }) else { return nil }
+        pushHistory()
+        let item = suggested[i]
+        nowPlaying = item
+        upNext = []
+        leaveList()
+        suggested.removeFirst(i + 1)
+        return item
+    }
+
     // "Add to queue": last in the user's queue.
     mutating func add(_ track: Track) {
         upNext.append(Item(track: track))
@@ -124,10 +171,13 @@ nonisolated struct PlayQueue {
         upNext.insert(Item(track: track), at: 0)
     }
 
-    // Moves a "Next from" song into "In your queue".
+    // Moves a "Next from" song, or a suggestion (now the user's pick), into "In your queue".
     mutating func promote(_ id: UUID) {
-        guard let i = remaining.firstIndex(where: { $0.id == id }) else { return }
-        upNext.append(remaining.remove(at: i))
+        if let i = remaining.firstIndex(where: { $0.id == id }) {
+            upNext.append(remaining.remove(at: i))
+        } else if let i = suggested.firstIndex(where: { $0.id == id }) {
+            upNext.append(picked(suggested.remove(at: i)))
+        }
     }
 
     mutating func removeQueued(_ id: UUID) {
@@ -136,36 +186,52 @@ nonisolated struct PlayQueue {
 
     // A song taken out of the queue, and where it was, so Undo can put it back.
     struct Removed {
+        enum Place {
+            case upNext
+            case remaining
+            case suggested
+        }
+
         let item: Item
-        let wasQueued: Bool
+        let place: Place
         let index: Int
     }
 
-    // "Move to top": first in "In your queue", from there or from "Next from".
+    // "Move to top": first in "In your queue", from there, from "Next from" or from the suggestions.
     mutating func moveToTop(_ id: UUID) {
         if let i = upNext.firstIndex(where: { $0.id == id }) {
             upNext.insert(upNext.remove(at: i), at: 0)
         } else if let i = remaining.firstIndex(where: { $0.id == id }) {
             upNext.insert(remaining.remove(at: i), at: 0)
+        } else if let i = suggested.firstIndex(where: { $0.id == id }) {
+            upNext.insert(picked(suggested.remove(at: i)), at: 0)
         }
     }
 
-    // "Remove from queue", from either list.
+    // "Remove from queue", from any of the lists.
     mutating func remove(_ id: UUID) -> Removed? {
         if let i = upNext.firstIndex(where: { $0.id == id }) {
-            return Removed(item: upNext.remove(at: i), wasQueued: true, index: i)
+            return Removed(item: upNext.remove(at: i), place: .upNext, index: i)
         }
         if let i = remaining.firstIndex(where: { $0.id == id }) {
-            return Removed(item: remaining.remove(at: i), wasQueued: false, index: i)
+            return Removed(item: remaining.remove(at: i), place: .remaining, index: i)
+        }
+        if let i = suggested.firstIndex(where: { $0.id == id }) {
+            return Removed(item: suggested.remove(at: i), place: .suggested, index: i)
         }
         return nil
     }
 
     mutating func restore(_ removed: Removed) {
-        if removed.wasQueued {
+        switch removed.place {
+        case .upNext:
             upNext.insert(removed.item, at: min(removed.index, upNext.count))
-        } else {
+        case .remaining:
             remaining.insert(removed.item, at: min(removed.index, remaining.count))
+        case .suggested:
+            // Not if autoplay's songs were dropped since.
+            guard autoplay, !keepsGoing else { return }
+            suggested.insert(removed.item, at: min(removed.index, suggested.count))
         }
     }
 
@@ -182,24 +248,60 @@ nonisolated struct PlayQueue {
         upNext = []
     }
 
-    // Autoplay found more music: it becomes the list to continue from.
+    // Song radio for the song that's on: its songs become the list to continue from. Autoplay's
+    // songs, found for the old list, are dropped.
     mutating func continueWith(_ tracks: [Track], name: String) {
         contextName = name
         contextTracks = tracks
         remaining = tracks.map { Item(track: $0) }
+        suggested = []
     }
 
+    // Autoplay found songs like the one playing: they go last, after the user's songs and the rest
+    // of the list. Songs already played (as far back as history goes), playing or queued are left
+    // out. Nothing is added while autoplay is off or repeat keeps the queue going.
+    mutating func addSuggestions(_ tracks: [Track]) {
+        guard autoplay, !keepsGoing else { return }
+        var seen = Set((history + upNext + remaining + suggested).map(\.track.id))
+        if let nowPlaying { seen.insert(nowPlaying.track.id) }
+        for track in tracks where seen.insert(track.id).inserted {
+            suggested.append(Item(track: track, suggested: true))
+        }
+    }
+
+    // Turning autoplay off drops its songs.
+    mutating func setAutoplay(_ on: Bool) {
+        autoplay = on
+        if !on { suggested = [] }
+    }
+
+    // Once repeat keeps the queue going, autoplay's songs would never play: they're dropped.
     mutating func cycleRepeat() {
         repeatMode = switch repeatMode {
         case .off: .all
         case .all: .one
         case .one: .off
         }
+        if keepsGoing { suggested = [] }
     }
 
     // Everything, forgotten (on log out).
     mutating func clear() {
         self = PlayQueue()
+    }
+
+    // Autoplay has taken over: there's no list any more.
+    private mutating func leaveList() {
+        contextName = ""
+        contextTracks = []
+        remaining = []
+    }
+
+    // A suggestion the user moved into their own queue.
+    private func picked(_ item: Item) -> Item {
+        var item = item
+        item.suggested = false
+        return item
     }
 
     private mutating func pushHistory() {

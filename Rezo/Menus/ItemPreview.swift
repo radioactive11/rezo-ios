@@ -102,7 +102,7 @@ struct ItemPreview: View {
     private var subtitle: String {
         switch subject {
         case .track(let track), .nowPlaying(let track): track.artist
-        case .queueItem(let item): "\(item.track.artist) · Up next"
+        case .queueItem(let item): "\(item.track.artist) · \(item.suggested ? "Autoplay" : "Up next")"
         case .album(let album): ["Album", album.artist].compactMap { $0 }.joined(separator: " · ")
         case .artist: "Artist"
         case .playlist: playlistItem?.subtitle ?? "Playlist"

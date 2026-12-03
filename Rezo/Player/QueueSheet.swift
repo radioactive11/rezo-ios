@@ -2,8 +2,9 @@ import SwiftUI
 
 // The queue, as a sheet over Now Playing (rezo-web's PhoneQueue): shuffle / repeat / autoplay, then
 // what's playing, the songs the user queued (✕ removes one; Edit lets you drag them into a new
-// order) and the rest of the list it plays from (+ moves one into the user's queue). Tap a song
-// to skip to it; long-press it for its menu. Swipe the sheet down to close it.
+// order), the rest of the list it plays from and autoplay's similar songs (+ moves one into the
+// user's queue). Tap a song to skip to it; long-press it for its menu. Swipe the sheet down to
+// close it.
 struct QueueSheet: View {
     @Environment(Player.self) private var player
     @Environment(\.dismiss) private var dismiss
@@ -11,8 +12,9 @@ struct QueueSheet: View {
 
     var body: some View {
         let queue = player.queue
-        let upcoming = queue.upNext + queue.remaining
+        let upcoming = queue.upNext + queue.remaining + queue.suggested
         let listName = queue.contextName.isEmpty ? "your picks" : queue.contextName
+        let showSuggestions = !queue.suggested.isEmpty || player.findingMore
 
         VStack(spacing: 0) {
             header(upcoming)
@@ -86,38 +88,54 @@ struct QueueSheet: View {
                     }
                 }
 
-                if !queue.contextName.isEmpty || !queue.remaining.isEmpty || player.findingMore {
+                if !queue.remaining.isEmpty || (!queue.contextName.isEmpty && !showSuggestions) {
                     Section {
                         ForEach(queue.remaining) { item in
                             QueueRow(track: item.track) {
                                 player.jump(toRemaining: item.id)
                             } trailing: {
-                                RowButton(systemImage: "text.badge.plus", label: "Add \(item.track.title) to your queue") {
-                                    withAnimation(.rezo(0.25)) { player.promote(item.id) }
-                                }
+                                promoteButton(item)
                             }
                             .itemMenu(.queueItem(item))
                             .moveDisabled(true)
                             .deleteDisabled(true)
                         }
                         if queue.remaining.isEmpty {
-                            Group {
-                                if player.findingMore {
-                                    HStack(spacing: 8) {
-                                        ProgressView().controlSize(.small)
-                                        Text("Finding more music…")
-                                    }
-                                } else {
-                                    Text("End of \(listName).\(queue.autoplay ? " Similar songs play after this." : "")")
-                                }
+                            Text("End of \(listName).\(queue.autoplay ? " Similar songs play after this." : "")")
+                                .font(.footnote)
+                                .foregroundStyle(.white.opacity(0.45))
+                                .modifier(PlainRow())
+                        }
+                    } header: {
+                        // While shuffling, the order below isn't the order they'll play in.
+                        Heading(text: queue.shuffle ? "Shuffling \(listName)" : "Next from \(listName)")
+                    }
+                }
+
+                // Autoplay's picks, apart from the user's own: they play once everything above is done.
+                if showSuggestions {
+                    Section {
+                        ForEach(queue.suggested) { item in
+                            QueueRow(track: item.track) {
+                                player.jump(toSuggested: item.id)
+                            } trailing: {
+                                promoteButton(item)
+                            }
+                            .itemMenu(.queueItem(item))
+                            .moveDisabled(true)
+                            .deleteDisabled(true)
+                        }
+                        if player.findingMore {
+                            HStack(spacing: 8) {
+                                ProgressView().controlSize(.small)
+                                Text("Finding similar songs…")
                             }
                             .font(.footnote)
                             .foregroundStyle(.white.opacity(0.45))
                             .modifier(PlainRow())
                         }
                     } header: {
-                        // While shuffling, the order below isn't the order they'll play in.
-                        Heading(text: queue.shuffle ? "Shuffling \(listName)" : "Next from \(listName)")
+                        Heading(text: PlayQueue.suggestionsName)
                     }
                 }
             }
@@ -136,6 +154,13 @@ struct QueueSheet: View {
         // A song's menu opens its sheets and notices over this one while it's up.
         .modifier(ItemActionHost())
         .modifier(SheetToasts())
+    }
+
+    // + on a "Next from" or suggested song: moves it into the user's queue.
+    private func promoteButton(_ item: PlayQueue.Item) -> some View {
+        RowButton(systemImage: "text.badge.plus", label: "Add \(item.track.title) to your queue") {
+            withAnimation(.rezo(0.25)) { player.promote(item.id) }
+        }
     }
 
     // "Up next", how many songs and minutes are left, and a close button.

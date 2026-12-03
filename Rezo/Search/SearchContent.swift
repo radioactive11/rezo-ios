@@ -226,12 +226,13 @@ private struct SearchResultsView: View {
         router.openAlbum(album.amId)
     }
 
-    // Plays from the songs found (or pauses / resumes the one that's on).
+    // A tapped song plays on its own, with autoplay's similar songs after it, as on rezo-web (or
+    // pauses / resumes if it's the one that's on).
     private func playSong(_ index: Int, in results: SearchModel.Results) {
         let track = results.songs[index]
         recents.add(.song(.init(id: track.id, title: track.title, subtitle: "Song · \(track.artist)", image: track.image), track))
         Haptics.tap()
-        player.play(results.songs, at: index, from: "Search · \(results.query)")
+        player.play([track], at: 0, from: "Search")
     }
 
     // The card opens the artist or album (or plays the song).

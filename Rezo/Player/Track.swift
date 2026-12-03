@@ -9,7 +9,7 @@ nonisolated struct Track: Identifiable, Hashable, Codable {
     let artist: String
     // Cover link (see Artwork).
     let image: String
-    // The main artist's Apple Music id, when known (autoplay finds similar music from it).
+    // The main artist's Apple Music id, when known.
     var artistId: String?
     // The album's Apple Music id, when known: its moving cover comes from GET /api/v1/albums.
     var albumId: String?

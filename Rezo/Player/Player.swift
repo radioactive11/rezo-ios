@@ -7,7 +7,8 @@ import UIKit
 // The app's one music player (rezo-web's PlayerProvider). Audio: the song's own stream link when
 // the API gave one (top songs), otherwise GET /api/v1/tracks/stream, falling back to the 30-second
 // preview if the stream fails. Stream links run out after about 12 hours, so a failing stream
-// first gets a fresh link (at most twice). What plays next: PlayQueue.
+// first gets a fresh link (at most twice). What plays next: PlayQueue. When it's nearly out:
+// SimilarSongs. A suggested song that won't play at all is skipped; any other shows an error.
 // It keeps playing in the background and shows on the lock screen and in Control Center, whose
 // buttons control it.
 @Observable
@@ -21,14 +22,17 @@ final class Player {
     }
 
     private(set) var status = Status.idle
-    private(set) var queue = PlayQueue()
+    // Every change is shown to autoplay, so it sees when the queue is nearly out.
+    private(set) var queue = PlayQueue() {
+        didSet { similar.prefetch(queue) }
+    }
     // Shown instead of the artist when the song can't play.
     private(set) var error: String?
     // Playing Apple's 30-second preview because the full stream failed.
     private(set) var onPreview = false
     private(set) var elapsedSec = 0.0
     private(set) var durationSec = 0.0
-    // Autoplay is looking for similar music.
+    // Autoplay is asking for similar songs.
     private(set) var findingMore = false
 
     // Short messages for the person listening ("That's the end of the list"); the app shows
@@ -44,11 +48,17 @@ final class Player {
     // Fresh stream links one song may ask for before falling back, so a file that's broken
     // partway can't keep asking.
     private static let maxRefreshes = 2
+    // Suggested songs that won't play skipped in a row, at most.
+    private static let maxSkips = 3
 
     @ObservationIgnored private let player = AVPlayer()
+    // Autoplay's similar songs: asked for as soon as the queue is nearly out, and added to it.
+    @ObservationIgnored private let similar = SimilarSongs()
+    // Suggested songs skipped in a row because they wouldn't play.
+    @ObservationIgnored private var skips = 0
     // Bumped by every start(); a slower, older start() gives up when it sees a newer one.
     @ObservationIgnored private var request = 0
-    // Bumped whenever the user picks something, so a pending autoplay search is dropped.
+    // Bumped whenever the user picks something, so a wait for autoplay's songs is dropped.
     @ObservationIgnored private var autoplayRequest = 0
     // True while a stream link is being fetched (the audio is stopped, but it isn't "paused").
     @ObservationIgnored private var fetching = false
@@ -69,6 +79,8 @@ final class Player {
     @ObservationIgnored private var motionLoading: String?
 
     init() {
+        similar.onFound = { [weak self] tracks in self?.queue.addSuggestions(tracks) }
+        similar.onFinding = { [weak self] on in self?.findingMore = on }
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
             queue: .main
@@ -96,6 +108,8 @@ final class Player {
             toggle()
             return
         }
+        // A new list: what autoplay found for the old one no longer fits.
+        similar.reset()
         play(queue.play(from: tracks, at: index, name: name))
     }
 
@@ -132,7 +146,7 @@ final class Player {
         switch queue.advance() {
         case .play(let item): play(item)
         case .restart: restart()
-        case .needsAutoplay: runAutoplay()
+        case .needsAutoplay: runAutoplay(atEnd: false)
         case .end: onNotice("That’s the end of the list")
         }
     }
@@ -150,11 +164,15 @@ final class Player {
         switch queue.advance() {
         case .play(let item): play(item)
         case .restart: restart()
-        case .needsAutoplay: runAutoplay()
-        case .end:
-            player.pause()
-            seek(to: 0)
+        case .needsAutoplay: runAutoplay(atEnd: true)
+        case .end: stopAtEnd()
         }
+    }
+
+    // Nothing more to play: back to the start of this song, paused, so Play plays it again.
+    private func stopAtEnd() {
+        player.pause()
+        seek(to: 0)
     }
 
     func previous() {
@@ -176,6 +194,11 @@ final class Player {
     // Tapping a song in "Next from".
     func jump(toRemaining id: UUID) {
         if let item = queue.jumpToRemaining(id) { play(item) }
+    }
+
+    // Tapping a song in "Autoplay · similar songs".
+    func jump(toSuggested id: UUID) {
+        if let item = queue.jumpToSuggested(id) { play(item) }
     }
 
     // "Play next": first in the user's queue. With nothing playing, it just plays.
@@ -229,14 +252,16 @@ final class Player {
         guard !tracks.isEmpty else { return }
         queue.shuffle = shuffled
         let index = shuffled ? Int.random(in: tracks.indices) : 0
+        similar.reset()
         play(queue.play(from: tracks, at: index, name: name))
     }
 
-    // Song radio for the song that's on: it keeps playing, and `tracks` come after it.
+    // Song radio for the song that's on: it keeps playing, and `tracks` come after it (instead of
+    // what autoplay found).
     func continueWith(_ tracks: [Track], from name: String) {
         guard !tracks.isEmpty else { return }
         autoplayRequest += 1
-        findingMore = false
+        similar.reset()
         queue.continueWith(tracks, name: name)
     }
 
@@ -244,8 +269,10 @@ final class Player {
     func playNow(_ id: UUID) {
         if queue.upNext.contains(where: { $0.id == id }) {
             jump(toQueued: id)
-        } else {
+        } else if queue.remaining.contains(where: { $0.id == id }) {
             jump(toRemaining: id)
+        } else {
+            jump(toSuggested: id)
         }
     }
 
@@ -313,12 +340,20 @@ final class Player {
     func moveQueued(from source: IndexSet, to destination: Int) { queue.moveQueued(from: source, to: destination) }
     func clearQueued() { queue.clearQueued() }
     func toggleShuffle() { queue.shuffle.toggle() }
-    func cycleRepeat() { queue.cycleRepeat() }
-    func setAutoplay(_ on: Bool) { queue.autoplay = on }
+
+    // Repeat keeps the queue going: autoplay stops, and asks again once repeat is off.
+    func cycleRepeat() {
+        queue.cycleRepeat()
+        if queue.keepsGoing { similar.reset() }
+    }
+
+    func setAutoplay(_ on: Bool) {
+        if !on { similar.reset() }
+        queue.setAutoplay(on)
+    }
 
     private func play(_ item: PlayQueue.Item) {
         autoplayRequest += 1
-        findingMore = false
         start(item.track)
     }
 
@@ -333,23 +368,22 @@ final class Player {
         resume()
     }
 
-    // The queue ran out: look for similar music, then keep going.
-    private func runAutoplay() {
-        guard let last = track else { return }
+    // The queue ran out with no similar songs in it yet (the answer was slow, or empty): wait for
+    // them, then carry on. Songs the user queues meanwhile still play first. `atEnd`: the song
+    // finished (rather than Next being pressed).
+    private func runAutoplay(atEnd: Bool) {
         autoplayRequest += 1
         let request = autoplayRequest
-        findingMore = true
-        let played = Set((queue.history.map(\.track) + [last]).map(\.id))
         Task {
-            let found = try? await Autoplay.findTracks(after: last, skipping: played)
+            await similar.fill(queue)
             guard request == autoplayRequest else { return }
-            findingMore = false
-            guard let found else {
+            switch queue.advance() {
+            case .play(let item): play(item)
+            case .restart: restart()
+            case .needsAutoplay, .end:
                 onNotice("That’s the end of the list")
-                return
+                if atEnd { stopAtEnd() }
             }
-            queue.continueWith(found.tracks, name: found.name)
-            next()
         }
     }
 
@@ -364,7 +398,8 @@ final class Player {
     func stop() {
         request += 1
         autoplayRequest += 1
-        findingMore = false
+        similar.reset()
+        skips = 0
         fetching = false
         sleepTask?.cancel()
         sleepTask = nil
@@ -497,6 +532,12 @@ final class Player {
         status = .failed
         error = Self.playFailed
         updateNowPlaying()
+        // A suggested song that won't play at all is skipped (a few in a row at most); any other
+        // stays on, showing the error.
+        if queue.nowPlaying?.suggested == true, queue.repeatMode != .one, skips < Self.maxSkips {
+            skips += 1
+            next()
+        }
     }
 
     // Music keeps playing with the screen locked, and stops other apps' audio.
@@ -521,7 +562,9 @@ final class Player {
     private func timeControlChanged(_ value: AVPlayer.TimeControlStatus) {
         guard track != nil, status != .failed else { return }
         switch value {
-        case .playing: status = .playing
+        case .playing:
+            status = .playing
+            skips = 0
         case .waitingToPlayAtSpecifiedRate: status = .loading
         case .paused: if !fetching { status = .paused }
         @unknown default: break

@@ -100,11 +100,7 @@ enum SongSource {
 enum Radio {
     // Up to 8 songs like this one (GET /api/v1/tracks/similar), never the song itself.
     static func similar(to track: Track) async throws -> [Track] {
-        let songs: [SongResult]? = try await API.get(
-            "/api/v1/tracks/similar",
-            query: [URLQueryItem(name: "am_id", value: track.id)]
-        )
-        return (songs ?? []).map(Track.init)
+        try await API.similarSongs(to: track.id)
     }
 
     // A few of the artist's own top songs and a few each from four similar artists, mixed up.

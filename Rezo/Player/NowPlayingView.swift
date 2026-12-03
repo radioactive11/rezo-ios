@@ -33,6 +33,13 @@ struct NowPlayingView: View {
         return true
     }
 
+    // "Playing from": autoplay, the list, or the user's own queue.
+    private var playingFrom: String {
+        let queue = player.queue
+        if queue.nowPlaying?.suggested == true { return PlayQueue.suggestionsName }
+        return queue.contextName.isEmpty ? "Your queue" : queue.contextName
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if let track = player.track {
@@ -166,7 +173,7 @@ struct NowPlayingView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .tracking(0.66)
                     .foregroundStyle(.white.opacity(0.6))
-                Text(player.queue.contextName.isEmpty ? "Your queue" : player.queue.contextName)
+                Text(playingFrom)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
             }

@@ -1,7 +1,34 @@
-# Rezo for iPhone
+<p align="center">
+  <img src="Rezo/Assets.xcassets/AppIcon.appiconset/AppIcon.png" width="120" alt="Rezo app icon">
+</p>
 
-The iPhone app for [Rezo](https://rezonance.in): stream music, follow artists, make playlists with
-friends and read synced lyrics. Sign in with Google or Discord.
+<h1 align="center">Rezo for iPhone</h1>
+
+<p align="center"><b>All the music. None of the ads. Every song at 320 kbps.</b></p>
+
+<p align="center">
+  The iPhone app for <a href="https://rezonance.in">Rezo</a>. Sign in with Google or Discord.
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/now-playing.jpg" width="200" alt="Now Playing screen">
+  <img src="docs/screenshots/lyrics.jpg" width="200" alt="Synced lyrics">
+  <img src="docs/screenshots/artist.jpg" width="200" alt="An artist page">
+  <img src="docs/screenshots/genre.jpg" width="200" alt="A genre page with its top 10 albums">
+</p>
+
+## What it does
+
+- **Play anything:** search songs, albums and artists, or browse by genre.
+- **Lyrics that follow the song:** synced word by word, on the Now Playing screen.
+- **Lyric cards:** pick up to 4 lines, choose from 10 styles, then share the image or save it to
+  Photos.
+- **Playlists with friends:** share an invite link and friends can add songs too.
+- **Your library:** liked songs, your playlists and the artists you follow.
+- **Artist and album pages:** top songs, albums and similar artists.
+- **Keeps playing:** when your queue ends, Rezo plays similar music.
+- **Lock screen:** moving album covers, and the album art on the Always On screen.
+- **Long-press anything** for quick actions.
 
 ## Install it (no App Store needed)
 
@@ -21,6 +48,12 @@ using your own Apple account.
    open it with SideStore.
 3. Open Rezo and sign in with Google or Discord.
 
+You need:
+
+- An iPhone with iOS 18 or newer.
+- A free Apple account (for SideStore).
+- A Google or Discord account (to sign in).
+
 Good to know:
 
 - With a free Apple account, apps stop opening after **7 days** unless they're refreshed.
@@ -28,7 +61,15 @@ Good to know:
 - A free Apple account can have **3** of these apps on a phone at once, and SideStore is one of
   them.
 - AltStore Classic works too, with the same source.
-- Needs iOS 18 or newer.
+- Only install Rezo from this repo's Releases page or the source above. A changed copy from
+  somewhere else could steal your sign-in.
+
+## Report a problem
+
+Open an issue on the [Issues](https://github.com/radioactive11/rezo-ios/issues) page. Say what you
+did, what happened, your iPhone model and iOS version, and which Rezo release you installed.
+
+Issues are welcome for bugs and ideas. Pull requests aren't accepted.
 
 ## Build it yourself
 

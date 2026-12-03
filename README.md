@@ -35,9 +35,9 @@
 Rezo isn't on the App Store. You install it with **SideStore**, a free app that installs apps
 using your own Apple account.
 
-1. Set up SideStore on your iPhone. Follow the guide at
-   [github.com/SideStore/SideStore](https://github.com/SideStore/SideStore). It needs a computer
-   once, for the first setup.
+1. Set up SideStore on your iPhone. Follow
+   [SideStore's install guide](https://docs.sidestore.io/docs/installation/prerequisites). It
+   needs a computer once, for the first setup.
 2. In SideStore, add this source:
 
    ```

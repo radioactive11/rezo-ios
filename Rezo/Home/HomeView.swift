@@ -32,9 +32,7 @@ struct HomeView: View {
                 }
                 .accessibilityLabel("Activity")
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                AccountButton()
-            }
+            AccountToolbarItem()
         }
         .task {
             if model.phase != .loaded { await model.load() }

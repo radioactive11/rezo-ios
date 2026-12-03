@@ -15,11 +15,13 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-26
+    # GitHub's Mac with Xcode 27 (macos-26 only has Xcode 26). iOS gives an app the look of the
+    # Xcode it was built with, so building with Xcode 26 made iOS 27 phones show iOS 26's tab bar.
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
 
-      # The app needs Xcode 26.1 or newer; use the newest finished (non-beta) one on the machine.
+      # Use the newest finished (non-beta) Xcode on the machine, the same one used on the Mac.
       - name: Pick Xcode
         run: |
           xcode=$(ls -d /Applications/Xcode_*.app | grep -iv beta | sort -V | tail -1)

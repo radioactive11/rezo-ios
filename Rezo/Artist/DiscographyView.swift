@@ -1,12 +1,24 @@
 import SwiftUI
 
 // Every release (Discography's header): All / Albums / Singles & EPs over a grid of covers,
-// newest first. Each opens its album page.
+// newest first. Each opens its album page. Starts with the releases the page that opened it had;
+// if those weren't all of them yet, it loads the full list.
 struct DiscographyView: View {
+    let artistId: String
     let name: String
-    let releases: [Release]
 
+    @State private var releases: [Release]
+    // Whether the full list is here, and whether loading it failed.
+    @State private var complete: Bool
+    @State private var failed = false
     @State private var filter = Filter.all
+
+    init(route: DiscographyRoute) {
+        artistId = route.artistId
+        name = route.name
+        _releases = State(initialValue: route.releases)
+        _complete = State(initialValue: route.complete)
+    }
 
     enum Filter: String, CaseIterable {
         case all = "All"
@@ -45,9 +57,16 @@ struct DiscographyView: View {
                 }
 
                 if releases.isEmpty {
-                    Text("No releases yet.")
-                        .font(.subheadline)
-                        .foregroundStyle(.gray400)
+                    if !complete, !failed {
+                        ProgressView()
+                            .tint(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 40)
+                    } else {
+                        Text(failed ? "Releases didn’t load. Go back and try again." : "No releases yet.")
+                            .font(.subheadline)
+                            .foregroundStyle(.gray400)
+                    }
                 } else {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], alignment: .leading, spacing: 20) {
                         ForEach(shown) { release in
@@ -70,5 +89,26 @@ struct DiscographyView: View {
         .background(.black)
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
+        .task { await loadRest() }
+    }
+
+    // The full list, when the page that opened this one didn't have it all yet. Runs again each
+    // time the page shows until it has arrived.
+    private func loadRest() async {
+        guard !complete else { return }
+        failed = false
+        var latest: [ArtistAlbum] = []
+        let done = await ArtistReleases.load(of: artistId) { all in
+            latest = all
+            // The list starts again from page 1: it isn't shown until it's caught up with what's
+            // already here.
+            if all.count >= releases.count { releases = Release.newestFirst(all.map(Release.init)) }
+        }
+        if done {
+            releases = Release.newestFirst(latest.map(Release.init))
+            complete = true
+        } else if !Task.isCancelled {
+            failed = true
+        }
     }
 }

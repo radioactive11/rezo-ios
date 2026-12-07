@@ -35,10 +35,20 @@ struct AlbumView: View {
                         SongsSkeleton()
                             .padding(.top, 24)
                     case .failed:
-                        Text("This album isn’t available right now.")
-                            .font(.subheadline)
-                            .foregroundStyle(.gray400)
-                            .padding(20)
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("This album didn’t load.")
+                                .font(.subheadline)
+                                .foregroundStyle(.gray400)
+                            Button("Try again") {
+                                Task { await model.retry() }
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 20)
+                            .frame(minHeight: 40)
+                            .background(.white, in: .capsule)
+                        }
+                        .padding(20)
                     case .loaded:
                         playButtons
                             .padding(.horizontal, 20)
@@ -400,7 +410,7 @@ private struct MoreBy: View {
     let model: AlbumModel
 
     var body: some View {
-        if model.artistId != nil {
+        if let artistId = model.artistId {
             switch model.moreBy {
             case .failed:
                 EmptyView()
@@ -408,9 +418,12 @@ private struct MoreBy: View {
                 EmptyView()
             default:
                 VStack(alignment: .leading, spacing: 12) {
-                    NavigationLink {
-                        DiscographyView(name: model.artist?.title ?? model.artistName ?? "", releases: model.releases.value ?? [])
-                    } label: {
+                    NavigationLink(value: DiscographyRoute(
+                        artistId: artistId,
+                        name: model.artist?.title ?? model.artistName ?? "",
+                        releases: model.releases.value ?? [],
+                        complete: model.releasesComplete
+                    )) {
                         HStack(spacing: 4) {
                             Text(model.artistName.map { "More by \($0)" } ?? "More by this artist")
                                 .font(.system(size: 21, weight: .bold))

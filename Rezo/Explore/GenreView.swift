@@ -439,7 +439,8 @@ final class GenreModel {
     private(set) var loading: Loading?
     // Goes up with every tap, so a load that was overtaken (or tapped again to cancel) doesn't play.
     private var tap = 0
-    private var loaded = false
+    // The chart's loading, once started.
+    private var fetching: Task<Void, Never>?
 
     private var player: Player?
 
@@ -469,9 +470,14 @@ final class GenreModel {
         self.player = player
     }
 
+    // Loads the chart once, in a task of the model's own (see AlbumModel.load): a page briefly taken
+    // off screen would otherwise stop its loading half way, with nothing to start it again.
     func load() async {
-        guard !loaded else { return }
-        loaded = true
+        if fetching == nil { fetching = Task { await fetch() } }
+        await fetching?.value
+    }
+
+    private func fetch() async {
         do {
             let chart: GenreChart = try await API.get(
                 "/api/v1/genres/albums",

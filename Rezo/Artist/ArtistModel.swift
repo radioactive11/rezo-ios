@@ -22,7 +22,11 @@ final class ArtistModel {
     private(set) var logoURL: URL?
     private(set) var heroURL: URL?
 
-    private var loaded = false
+    // Whether every page of releases arrived (so Discography needn't ask again).
+    private(set) var releasesComplete = false
+
+    // The page's loading, once started.
+    private var loading: Task<Void, Never>?
 
     init(id: String) {
         self.id = id
@@ -38,9 +42,14 @@ final class ArtistModel {
     // About's wide photo: the background image, else the photo above.
     var aboutPhotoURL: URL? { heroURL ?? photoURL }
 
+    // Loads the page once, in a task of the model's own (see AlbumModel.load): a page briefly taken
+    // off screen would otherwise stop its loading half way, with nothing to start it again.
     func load() async {
-        guard !loaded else { return }
-        loaded = true
+        if loading == nil { loading = Task { await fetch() } }
+        await loading?.value
+    }
+
+    private func fetch() async {
         let query = [URLQueryItem(name: "am_id", value: id)]
 
         async let details: Void = loadArtist(query)
@@ -112,21 +121,10 @@ final class ArtistModel {
     // Page 1 shows as soon as it arrives; the rest follow one after another, each added to the
     // list. A failed page stops there and keeps what already arrived.
     private func loadReleases() async {
-        var all: [ArtistAlbum] = []
-        var cursor: String?
-        repeat {
-            var query = [URLQueryItem(name: "am_id", value: id)]
-            if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
-            guard let page: AlbumsPage = try? await API.get("/api/v1/artists/albums", query: query) else {
-                if all.isEmpty { releases = .failed }
-                return
-            }
-            all += page.albums
-            // A release can show up on more than one page.
-            var seen = Set<String>()
-            releases = .loaded(Release.newestFirst(all.filter { seen.insert($0.amId).inserted }.map(Release.init)))
-            cursor = page.nextCursor
-        } while cursor != nil
+        releasesComplete = await ArtistReleases.load(of: id) { all in
+            releases = .loaded(Release.newestFirst(all.map(Release.init)))
+        }
+        if !releasesComplete, releases.value == nil { releases = .failed }
     }
 
     private func loadSimilar(_ query: [URLQueryItem]) async {

@@ -24,6 +24,15 @@ struct PlaylistRoute: Hashable {
     var edit = false
 }
 
+// An artist's every release. Carries the releases the page that opens it already has; when those
+// aren't all of them yet (`complete` false), Discography loads the full list itself.
+struct DiscographyRoute: Hashable {
+    let artistId: String
+    let name: String
+    let releases: [Release]
+    let complete: Bool
+}
+
 struct GenreRoute: Hashable {
     let genre: Genre
 }
@@ -100,6 +109,9 @@ struct AppDestinations: ViewModifier {
             }
             .navigationDestination(for: AlbumRoute.self) { route in
                 AlbumView(id: route.id)
+            }
+            .navigationDestination(for: DiscographyRoute.self) { route in
+                DiscographyView(route: route)
             }
             .navigationDestination(for: PlaylistRoute.self) { route in
                 PlaylistView(id: route.id, startsEditing: route.edit)

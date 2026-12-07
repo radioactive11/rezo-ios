@@ -246,9 +246,12 @@ struct DiscographyRail: View {
             EmptyView()
         default:
             VStack(alignment: .leading, spacing: 0) {
-                NavigationLink {
-                    DiscographyView(name: model.name, releases: model.releases.value ?? [])
-                } label: {
+                NavigationLink(value: DiscographyRoute(
+                    artistId: model.id,
+                    name: model.name,
+                    releases: model.releases.value ?? [],
+                    complete: model.releasesComplete
+                )) {
                     SectionTitle(title: "Discography", chevron: true)
                 }
                 .buttonStyle(.plain)

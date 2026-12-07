@@ -29,7 +29,11 @@ final class AlbumModel {
     // The moving cover from GET /api/v1/albums, when the songs request doesn't carry it.
     private(set) var detailsMotionURL: URL?
 
-    private var loaded = false
+    // Whether every page of the artist's releases arrived (so Discography needn't ask again).
+    private(set) var releasesComplete = false
+
+    // The page's loading, once started.
+    private var loading: Task<Void, Never>?
 
     init(id: String) {
         self.id = id
@@ -72,9 +76,23 @@ final class AlbumModel {
         return URL(string: link)
     }
 
+    // Loads the page once. The work runs in a task of the model's own, not the page's: when iOS
+    // briefly takes the page off screen and puts it back (as the stack of pages rearranges), the
+    // page's task is stopped, and the album would show as not available with nothing to load it
+    // again.
     func load() async {
-        guard !loaded else { return }
-        loaded = true
+        if loading == nil { loading = Task { await fetch() } }
+        await loading?.value
+    }
+
+    // "Try again", after the album didn't load.
+    func retry() async {
+        album = .loading
+        loading = nil
+        await load()
+    }
+
+    private func fetch() async {
         do {
             let found: AlbumWithTracks = try await API.get(
                 "/api/v1/albums/tracks",
@@ -115,22 +133,11 @@ final class AlbumModel {
     }
 
     private func loadReleases(_ artistId: String) async {
-        var all: [ArtistAlbum] = []
-        var cursor: String?
-        repeat {
-            var query = [URLQueryItem(name: "am_id", value: artistId)]
-            if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
-            guard let page: AlbumsPage = try? await API.get("/api/v1/artists/albums", query: query) else {
-                if all.isEmpty { releases = .failed }
-                return
-            }
-            all += page.albums
-            var seen = Set<String>()
-            let unique = all.filter { seen.insert($0.amId).inserted }
-            listed = unique.first { $0.amId == id }
-            releases = .loaded(Release.newestFirst(unique.map(Release.init)))
-            cursor = page.nextCursor
-        } while cursor != nil
+        releasesComplete = await ArtistReleases.load(of: artistId) { all in
+            listed = all.first { $0.amId == id }
+            releases = .loaded(Release.newestFirst(all.map(Release.init)))
+        }
+        if !releasesComplete, releases.value == nil { releases = .failed }
     }
 
     // The artist on more than half of the songs.

@@ -7,8 +7,8 @@ import SwiftUI
 // opens the queue. Swipe down (or tap the chevron) to minimize it to the mini player: anywhere with
 // the lyrics off; with them on, on the top bar, the title or the controls, as dragging the lyrics
 // scrolls them. Everything sits inside the safe area, clear of the Dynamic Island and the home
-// bar; only the cover and the background reach the screen's edges.
-// Not here yet: liking a song and going to the artist's page.
+// bar; only the cover and the background reach the screen's edges. A heart beside the title
+// likes the song.
 struct NowPlayingView: View {
     let close: () -> Void
 
@@ -204,7 +204,15 @@ struct NowPlayingView: View {
         .padding(.horizontal, 16)
     }
 
+    // With the heart at the right, level with the middle of the two lines.
     private func titleAndArtist(_ track: Track) -> some View {
+        HStack(spacing: 12) {
+            titleLines(track)
+            LikeButton(track: track)
+        }
+    }
+
+    private func titleLines(_ track: Track) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(track.title)
                 .font(.system(size: 32, weight: .bold))
@@ -450,6 +458,35 @@ private struct Transport: View {
             .accessibilityLabel(repeatLabel)
         }
         .buttonStyle(PressScale())
+    }
+}
+
+// Like or unlike the song: an outline heart, filled orange once liked. It shows at once and
+// syncs with the server (Likes). No message: the heart itself shows it worked (a failure still
+// says so).
+private struct LikeButton: View {
+    let track: Track
+
+    @Environment(Likes.self) private var likes
+
+    var body: some View {
+        let liked = likes.isLiked(track.id)
+        Button {
+            Haptics.tap()
+            Task { await likes.set(track, liked: !liked) }
+        } label: {
+            Image(systemName: liked ? "heart.fill" : "heart")
+                .font(.system(size: 26))
+                .foregroundStyle(liked ? Color.pulse500 : .white.opacity(0.72))
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel("Like")
+        .accessibilityAddTraits(liked ? .isSelected : [])
+        // Finds out whether each new song is already liked.
+        .task(id: track.id) { await likes.load([track.id]) }
     }
 }
 

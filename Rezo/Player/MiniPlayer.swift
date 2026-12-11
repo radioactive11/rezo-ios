@@ -77,7 +77,11 @@ struct MiniPlayer: View {
                     Text(track.title)
                         .font(.system(size: 14, weight: .semibold))
                         .tracking(-0.14)
-                    if player.onPreview { PreviewBadge() }
+                    if player.onPreview {
+                        PreviewBadge()
+                    } else if player.quality == .hiRes {
+                        QualityBadge(quality: .hiRes)
+                    }
                 }
                 if !compact {
                     Group {
@@ -362,7 +366,31 @@ struct PlayerIcon: View {
 // "PREVIEW": only Apple's 30-second clip is playing, because the full song couldn't load.
 struct PreviewBadge: View {
     var body: some View {
-        Text("PREVIEW")
+        OutlinedBadge(text: "PREVIEW")
+    }
+}
+
+// What the song is streaming at, as its stream link said (never the setting): "HI-RES" for the
+// lossless FLAC, "320 KBPS" for the standard link.
+struct QualityBadge: View {
+    let quality: AudioQuality
+
+    var body: some View {
+        switch quality {
+        case .hiRes:
+            OutlinedBadge(text: "HI-RES").accessibilityLabel("Hi-res lossless")
+        case .standard:
+            OutlinedBadge(text: "320 KBPS").accessibilityLabel("320 kilobits per second")
+        }
+    }
+}
+
+// The badges' look: small bold capitals in a thin rounded outline.
+private struct OutlinedBadge: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
             .font(.system(size: 9, weight: .bold))
             .tracking(0.5)
             .padding(.horizontal, 5)

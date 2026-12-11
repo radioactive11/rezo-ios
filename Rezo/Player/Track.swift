@@ -15,6 +15,7 @@ nonisolated struct Track: Identifiable, Hashable, Codable {
     var albumId: String?
     // The album's name, when known (the artist page shows it under the title).
     var album: String?
+    // Always the standard (320 kbps) link: the player skips it when the listener wants hi-res.
     var streamURL: URL?
     // Apple's 30-second preview, used if the full stream fails.
     var previewURL: URL?
@@ -86,21 +87,57 @@ extension Track {
     }
 }
 
-// GET /api/v1/tracks/stream?am_id=…
+// How a song streams: "default" is the usual 320 kbps AAC link, "hi-res" a lossless FLAC (up to
+// 24-bit/192 kHz). It's both what the listener's setting asks for (GET /api/v1/me/quality) and what
+// a stream link turned out to be (the stream reply's "quality"); anything else counts as "default".
+nonisolated enum AudioQuality: String, Codable {
+    case standard = "default"
+    case hiRes = "hi-res"
+
+    init(from decoder: Decoder) throws {
+        self = AudioQuality(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .standard
+    }
+}
+
+// GET /api/v1/tracks/stream?am_id=…&quality=…
 nonisolated struct StreamResult: Decodable {
     let streamUrl: String?
+    // What the link plays at. Asking for hi-res before the song's FLAC is ready still gets the
+    // standard link, and says "default".
+    let quality: AudioQuality?
+}
+
+// GET /api/v1/me/quality, and the body of PUT /api/v1/me/quality.
+nonisolated struct QualitySetting: Codable {
+    let quality: AudioQuality
+}
+
+// A song's audio link and what it plays at.
+nonisolated struct StreamLink {
+    let url: URL
+    let quality: AudioQuality
 }
 
 extension API {
-    // A playable audio link for the song. `fresh` skips the server's saved link, for when that
-    // one failed to play (links run out after about 12 hours).
-    static func streamURL(for amId: String, fresh: Bool = false) async throws -> URL {
-        var query = [URLQueryItem(name: "am_id", value: amId)]
+    // A playable audio link for the song. `quality` is always sent: without it the server picks the
+    // listener's own setting. `fresh` skips the server's saved link, for when that one failed to
+    // play (links run out after about 12 hours).
+    static func streamURL(for amId: String, quality: AudioQuality, fresh: Bool = false) async throws -> StreamLink {
+        var query = [
+            URLQueryItem(name: "am_id", value: amId),
+            URLQueryItem(name: "quality", value: quality.rawValue),
+        ]
         if fresh { query.append(URLQueryItem(name: "fresh", value: "1")) }
         let result: StreamResult = try await get("/api/v1/tracks/stream", query: query)
         guard let link = result.streamUrl, let url = URL(string: link) else {
             throw APIError(status: 0, message: "No stream URL for \(amId)")
         }
-        return url
+        return StreamLink(url: url, quality: result.quality ?? .standard)
+    }
+
+    // The listener's quality setting (the website has the switch for it).
+    static func qualitySetting() async throws -> AudioQuality {
+        let setting: QualitySetting = try await get("/api/v1/me/quality")
+        return setting.quality
     }
 }

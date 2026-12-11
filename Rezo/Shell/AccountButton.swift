@@ -20,13 +20,15 @@ struct AccountToolbarItem: ToolbarContent {
     }
 }
 
-// Your photo (or initial) in the top bar. Tapping it shows who's signed in and "Log out", like
-// rezo-web's AccountMenu.
+// Your photo (or initial) in the top bar. Tapping it shows who's signed in, the hi-res switches
+// and "Log out", like rezo-web's AccountMenu.
 struct AccountButton: View {
     // Sits the photo in a 44pt glass circle (iOS 26 and later; see AccountToolbarItem).
     var inGlassCircle = false
 
     @Environment(Clerk.self) private var clerk
+    @Environment(Player.self) private var player
+    @Environment(Toaster.self) private var toaster
 
     var body: some View {
         let user = clerk.user
@@ -36,16 +38,19 @@ struct AccountButton: View {
 
         Menu {
             Section {
-                Button(role: .destructive) {
-                    Task { try? await clerk.auth.signOut() }
-                } label: {
-                    Label("Log out", systemImage: "rectangle.portrait.and.arrow.right")
-                }
+                if Player.hiResAllowed { hiResSwitches }
             } header: {
                 if let email, email != name {
                     Text("\(name)\n\(email)")
                 } else {
                     Text(name)
+                }
+            }
+            Section {
+                Button(role: .destructive) {
+                    Task { try? await clerk.auth.signOut() }
+                } label: {
+                    Label("Log out", systemImage: "rectangle.portrait.and.arrow.right")
                 }
             }
         } label: {
@@ -60,6 +65,40 @@ struct AccountButton: View {
             }
         }
         .accessibilityLabel("Account")
+        // The switch shows your saved setting by the time the menu opens.
+        .task(id: user?.id) {
+            if user != nil { await player.hiRes.load() }
+        }
+    }
+
+    // "Hi-res audio" is saved to your account (the website has the same switch); "Hi-res only on
+    // Wi-Fi" is this phone's. Both count from the next song.
+    @ViewBuilder
+    private var hiResSwitches: some View {
+        @Bindable var hiRes = player.hiRes
+        Toggle(isOn: Binding(
+            get: { hiRes.on },
+            set: { on in
+                Task {
+                    if await !hiRes.set(on) { toaster.show("Couldn’t save that. Try again.") }
+                }
+            }
+        )) {
+            Text("Hi-res audio")
+            if hiRes.loaded {
+                Text("Lossless FLAC. A song’s first hi-res play can take up to 45 seconds to start.")
+            } else if hiRes.loadFailed {
+                Text("Couldn’t load your setting. Check your connection.")
+            } else {
+                Text("Loading…")
+            }
+        }
+        .disabled(!hiRes.loaded)
+        Toggle(isOn: $hiRes.wifiOnly) {
+            Text("Hi-res only on Wi-Fi")
+            Text("320 kbps on mobile data and hotspots")
+        }
+        .disabled(!hiRes.on)
     }
 
     private func avatar(initial: String) -> some View {

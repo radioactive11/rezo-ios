@@ -234,7 +234,11 @@ struct NowPlayingView: View {
                 } else {
                     Text(track.artist).foregroundStyle(.white.opacity(0.7))
                 }
-                if player.onPreview { PreviewBadge() }
+                if player.onPreview {
+                    PreviewBadge()
+                } else if let quality = player.quality {
+                    QualityBadge(quality: quality)
+                }
             }
             .font(.system(size: 17))
             .lineLimit(1)

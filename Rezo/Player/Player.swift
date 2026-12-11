@@ -7,10 +7,12 @@ import UIKit
 // The app's one music player (rezo-web's PlayerProvider). Audio: the song's own stream link when
 // the API gave one (top songs), otherwise GET /api/v1/tracks/stream, falling back to the 30-second
 // preview if the stream fails. Stream links run out after about 12 hours, so a failing stream
-// first gets a fresh link (at most twice). What plays next: PlayQueue. When it's nearly out:
-// SimilarSongs. A suggested song that won't play at all is skipped; any other shows an error.
-// It keeps playing in the background and shows on the lock screen and in Control Center, whose
-// buttons control it.
+// first gets a fresh link (at most twice). Listeners with hi-res on get the lossless FLAC: a song
+// whose FLAC isn't made yet waits up to 45 seconds for it, then plays standard; a failing FLAC
+// steps down to the standard link once, from the same spot. What plays next: PlayQueue. When it's
+// nearly out: SimilarSongs. A suggested song that won't play at all is skipped; any other shows an
+// error. It keeps playing in the background and shows on the lock screen and in Control Center,
+// whose buttons control it.
 @Observable
 final class Player {
     enum Status {
@@ -30,10 +32,15 @@ final class Player {
     private(set) var error: String?
     // Playing Apple's 30-second preview because the full stream failed.
     private(set) var onPreview = false
+    // What the full song is streaming at, as its stream link said (never the setting): standard or
+    // hi-res. Nil on a preview, and until the audio is ready.
+    private(set) var quality: AudioQuality?
     private(set) var elapsedSec = 0.0
     private(set) var durationSec = 0.0
     // Autoplay is asking for similar songs.
     private(set) var findingMore = false
+    // Hi-res audio on or off, and only on Wi-Fi (the account menu has the switches).
+    let hiRes = HiResSetting()
 
     // Short messages for the person listening ("That's the end of the list"); the app shows
     // them as toasts.
@@ -50,6 +57,14 @@ final class Player {
     private static let maxRefreshes = 2
     // Suggested songs that won't play skipped in a row, at most.
     private static let maxSkips = 3
+    // Whether to ask for hi-res at all. On after checking AVPlayer streams rezo-srv's FLAC links
+    // (play, pause, seek). False sends quality=default for every song, whatever the setting says,
+    // and hides the hi-res switches.
+    static let hiResAllowed = true
+    // How long a song waits for its hi-res file to be made before playing at 320 kbps, and how
+    // often it asks the server meanwhile (it won't start making the same file twice).
+    private static let hiResWait = Duration.seconds(45)
+    private static let hiResRetry = Duration.seconds(5)
 
     @ObservationIgnored private let player = AVPlayer()
     // Autoplay's similar songs: asked for as soon as the queue is nearly out, and added to it.
@@ -62,8 +77,9 @@ final class Player {
     @ObservationIgnored private var autoplayRequest = 0
     // True while a stream link is being fetched (the audio is stopped, but it isn't "paused").
     @ObservationIgnored private var fetching = false
-    // The song whose full stream is loaded (nil on a preview), and how many fresh links it has had.
-    @ObservationIgnored private var stream: (amId: String, refreshes: Int)?
+    // The song whose full stream is loaded (nil on a preview), what it's streaming at, and how many
+    // fresh links it has had.
+    @ObservationIgnored private var stream: (amId: String, quality: AudioQuality, refreshes: Int)?
     // The preview to fall back to if the stream fails.
     @ObservationIgnored private var fallback: URL?
     @ObservationIgnored private var resumeAfterInterruption = false
@@ -411,6 +427,9 @@ final class Player {
         status = .idle
         error = nil
         onPreview = false
+        quality = nil
+        // The next account has its own setting.
+        hiRes.reset()
         elapsedSec = 0
         durationSec = 0
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
@@ -430,6 +449,7 @@ final class Player {
         fallback = nil
         error = nil
         onPreview = false
+        quality = nil
         elapsedSec = 0
         durationSec = track.durationSec ?? 0
         status = .loading
@@ -437,38 +457,73 @@ final class Player {
         updateNowPlaying()
 
         Task {
-            var url = track.streamURL
-            var fullSong = true
-            if url == nil {
-                do {
-                    url = try await API.streamURL(for: track.id)
-                } catch {
-                    url = track.previewURL
-                    fullSong = false
-                }
+            let wanted = await qualityToAsk()
+            guard request == self.request else { return }
+            var link: StreamLink?
+            if wanted == .hiRes {
+                link = await hiResLink(for: track.id, request: request)
+                    ?? track.streamURL.map { StreamLink(url: $0, quality: .standard) }
+            } else if let inline = track.streamURL {
+                // The link that came with the song is the standard one: no need to ask.
+                link = StreamLink(url: inline, quality: .standard)
+            } else {
+                link = try? await API.streamURL(for: track.id, quality: .standard)
             }
             guard request == self.request else { return }
             fetching = false
-            guard let url else {
-                fail()
-                return
-            }
-            if fullSong {
-                stream = (track.id, 0)
+            if let link {
+                stream = (track.id, link.quality, 0)
                 fallback = track.previewURL
+                load(link.url, quality: link.quality, at: 0)
+            } else if let preview = track.previewURL {
+                onPreview = true
+                load(preview, quality: nil, at: 0)
+            } else {
+                fail()
             }
-            onPreview = !fullSong
-            load(url, at: 0)
         }
     }
 
-    private func load(_ url: URL, at seconds: Double) {
+    // The song's hi-res link. Before a song's FLAC is ready the server answers with the standard
+    // link (and starts making the FLAC, in about 15–30 seconds), so this asks again every few
+    // seconds until the FLAC is ready, for up to `hiResWait`; then it settles for the standard
+    // link. It stops waiting if a request fails, and gives nil when a newer song took over.
+    private func hiResLink(for amId: String, request: Int) async -> StreamLink? {
+        let clock = ContinuousClock()
+        let deadline = clock.now + Self.hiResWait
+        var standard: StreamLink?
+        while true {
+            guard let link = try? await API.streamURL(for: amId, quality: .hiRes) else { return standard }
+            guard request == self.request else { return nil }
+            if link.quality == .hiRes { return link }
+            standard = link
+            guard clock.now + Self.hiResRetry < deadline else { return standard }
+            try? await Task.sleep(for: Self.hiResRetry)
+            guard request == self.request else { return nil }
+        }
+    }
+
+    // The quality to ask the server for: what the hi-res switches say (when hi-res is allowed at
+    // all), standard otherwise, including when the setting can't be looked up.
+    private func qualityToAsk() async -> AudioQuality {
+        guard Self.hiResAllowed else { return .standard }
+        return await hiRes.qualityToAsk()
+    }
+
+    // `quality`: what the link streams at, shown once its audio is ready (nil for a preview).
+    private func load(_ url: URL, quality: AudioQuality?, at seconds: Double) {
         let item = AVPlayerItem(url: url)
         itemObservers.removeAll()
+        self.quality = nil
         item.publisher(for: \.status)
-            .filter { $0 == .failed }
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.streamFailed() }
+            .sink { [weak self] status in
+                switch status {
+                case .readyToPlay: self?.quality = quality
+                case .failed: self?.streamFailed()
+                default: break
+                }
+            }
             .store(in: &itemObservers)
         NotificationCenter.default.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification, object: item)
             .receive(on: DispatchQueue.main)
@@ -487,16 +542,28 @@ final class Player {
         player.play()
     }
 
-    // The audio can't play: get a fresh link and carry on from the same spot, else try the
-    // preview, else say so.
+    // The audio can't play: carry on from the same spot with the standard link (once, for a hi-res
+    // stream) or a fresh standard link (at most twice), else try the preview, else say so. Hi-res is
+    // never asked for again here, so a broken FLAC can't keep asking.
     private func streamFailed() {
         // One failure can be reported twice; handle it once.
         itemObservers.removeAll()
-        guard var current = stream, current.refreshes < Self.maxRefreshes else {
+        quality = nil
+        guard var current = stream else {
             usePreviewOrFail()
             return
         }
-        current.refreshes += 1
+        let fresh: Bool
+        if current.quality == .hiRes {
+            current.quality = .standard
+            fresh = false
+        } else if current.refreshes < Self.maxRefreshes {
+            current.refreshes += 1
+            fresh = true
+        } else {
+            usePreviewOrFail()
+            return
+        }
         stream = current
         let at = elapsedSec
         let request = request
@@ -504,10 +571,10 @@ final class Player {
         fetching = true
         Task {
             do {
-                let url = try await API.streamURL(for: current.amId, fresh: true)
+                let link = try await API.streamURL(for: current.amId, quality: .standard, fresh: fresh)
                 guard request == self.request else { return }
                 fetching = false
-                load(url, at: at)
+                load(link.url, quality: link.quality, at: at)
             } catch {
                 guard request == self.request else { return }
                 fetching = false
@@ -524,7 +591,7 @@ final class Player {
         }
         fallback = nil
         onPreview = true
-        load(preview, at: 0)
+        load(preview, quality: nil, at: 0)
     }
 
     private func fail() {

@@ -5,9 +5,9 @@ import UIKit
 // albums, artists, playlists, lyric lines, songs in Up next and the mini player. A lifted preview
 // of the item, a row of its four most-used actions as icons, then the rest in groups, with
 // submenus for Add to playlist and Sleep timer. Built here only, so every screen matches.
-// Left out until rezo-srv has them: saving albums, downloads, credits, unfollowing, release
-// alerts, "Don’t recommend", private playlists, reporting lyrics, and lyric tees (the store can't
-// be opened with a song picked yet).
+// Left out until rezo-srv has them: saving albums, downloads, credits, release alerts, "Don’t
+// recommend", private playlists, reporting lyrics, and lyric tees (the store can't be opened with
+// a song picked yet).
 extension View {
     // `showsAlbum` / `showsArtist`: false on that album's or artist's own page. `opensArtist`: an
     // artist whose tap doesn't open their page (Home's artist bubbles) gets Go to artist.
@@ -254,8 +254,7 @@ struct ItemMenu: View {
     }
 
     // Follow · Play · Shuffle · Share, then Start artist radio. Once you follow them, Follow
-    // goes (there's no unfollow yet), the radio takes its place, and Pin (to the top of Library)
-    // shows.
+    // goes, the radio takes its place, and Pin (to the top of Library) and Unfollow show.
     private func artistMenu(_ artist: Artist) -> MenuContent {
         let source = SongSource.artist(artist.amId)
         let name = "Top songs · \(artist.title)"
@@ -278,7 +277,10 @@ struct ItemMenu: View {
             let pin = MenuAction(id: "pin", label: pinned ? "Unpin" : "Pin", icon: pinned ? "pin.slash" : "pin", kind: .run {
                 library.togglePin(id: pinId)
             })
-            return MenuContent(palette: [play, shuffle, radio, share], groups: [open, [pin]])
+            let unfollow = MenuAction(id: "unfollow", label: "Unfollow", icon: "person.badge.minus", kind: .run {
+                Task { await library.unfollow(artist) }
+            })
+            return MenuContent(palette: [play, shuffle, radio, share], groups: [open, [pin, unfollow]])
         }
         let follow = MenuAction(id: "follow", label: "Follow", icon: "person.badge.plus", kind: .run {
             Task { await library.follow(artist) }

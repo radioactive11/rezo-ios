@@ -2,7 +2,7 @@ import SwiftUI
 
 // The artist page (iOS artist handoff 20a "Hero stamp", as rezo-web's PhoneArtist builds it): a
 // tall hero (the artist's motion video, else a still) with their name logo over it and Follow /
-// Shuffle / Play under it; then Popular, the latest release, Discography, About and Fans also
+// Play / Shuffle under it; then Popular, the latest release, Discography, About and Fans also
 // like. The hero lags behind the scroll, and the name fades into the top bar once it has scrolled
 // away. Discography's header opens every release; each release opens its album page.
 // Listener and follower counts aren't shown: Apple doesn't provide them.
@@ -152,54 +152,14 @@ private struct ArtistHero: View {
             .foregroundStyle(.white)
     }
 
+    // Follow · Play · Shuffle: Play in the middle, a round button the same size either side.
     private var actions: some View {
         let songs = model.topSongs.value ?? []
         let fromHere = songs.contains { $0.id == player.track?.id }
         let playingHere = fromHere && player.isPlaying
 
-        return HStack(spacing: 10) {
-            // Followed here or from a menu elsewhere.
-            if model.following || library.isFollowing(model.id) {
-                // There's no unfollow yet, so this is a state rather than a button.
-                Label("Following", systemImage: "checkmark")
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 18)
-                    .frame(height: 44)
-                    .background(.white.opacity(0.14), in: .capsule)
-            } else {
-                Button {
-                    Haptics.tap()
-                    Task {
-                        await model.follow()
-                        if model.following, let artist = model.artist.value { library.followed(artist) }
-                    }
-                } label: {
-                    Label("Follow", systemImage: "plus")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 18)
-                        .frame(height: 44)
-                        .modifier(GlassCapsule())
-                }
-                .buttonStyle(PressScale())
-                .disabled(model.artist.value == nil)
-            }
-
-            Button {
-                Haptics.tap()
-                guard !songs.isEmpty else { return }
-                // The top songs in random order, with shuffle left on.
-                if !player.queue.shuffle { player.toggleShuffle() }
-                player.play(songs.shuffled(), at: 0, from: "Top songs · \(model.name)")
-            } label: {
-                Image(systemName: "shuffle")
-                    .font(.system(size: 17, weight: .semibold))
-                    .frame(width: 44, height: 44)
-                    .modifier(GlassCircle())
-            }
-            .buttonStyle(PressScale())
-            .disabled(songs.isEmpty)
-            .opacity(songs.isEmpty ? 0.5 : 1)
-            .accessibilityLabel("Shuffle")
+        return HStack(spacing: 20) {
+            followButton
 
             Button {
                 Haptics.tap()
@@ -221,7 +181,55 @@ private struct ArtistHero: View {
             .disabled(songs.isEmpty)
             .opacity(songs.isEmpty ? 0.5 : 1)
             .accessibilityLabel(playingHere ? "Pause" : "Play")
+
+            Button {
+                Haptics.tap()
+                guard !songs.isEmpty else { return }
+                // The top songs in random order, with shuffle left on.
+                if !player.queue.shuffle { player.toggleShuffle() }
+                player.play(songs.shuffled(), at: 0, from: "Top songs · \(model.name)")
+            } label: {
+                Image(systemName: "shuffle")
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(width: 44, height: 44)
+                    .modifier(GlassCircle())
+            }
+            .buttonStyle(PressScale())
+            .disabled(songs.isEmpty)
+            .opacity(songs.isEmpty ? 0.5 : 1)
+            .accessibilityLabel("Shuffle")
         }
+    }
+
+    // + to follow, ✓ once you do (here or from a menu elsewhere), which unfollows with a tap.
+    private var followButton: some View {
+        let following = model.following || library.isFollowing(model.id)
+        // The library's copy, if the page's own details didn't load.
+        let artist = model.artist.value ?? library.artists.first { $0.amId == model.id }
+
+        return Button {
+            Haptics.tap()
+            guard let artist else { return }
+            if following {
+                model.unfollowed()
+                Task { await library.unfollow(artist) }
+            } else {
+                Task {
+                    await model.follow()
+                    if model.following { library.followed(artist) }
+                }
+            }
+        } label: {
+            Image(systemName: following ? "checkmark" : "plus")
+                .font(.system(size: 17, weight: .semibold))
+                .frame(width: 44, height: 44)
+                .modifier(GlassCircle())
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(PressScale())
+        .disabled(artist == nil)
+        .accessibilityLabel(following ? "Following" : "Follow")
+        .accessibilityHint(following ? "Unfollows \(model.name)" : "")
     }
 }
 

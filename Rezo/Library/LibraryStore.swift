@@ -140,7 +140,7 @@ final class LibraryStore {
 
     // MARK: - Changes
 
-    // Follows the artist (from a menu). The server has no way to unfollow yet.
+    // Follows the artist (from a menu, or Undo after unfollowing).
     func follow(_ artist: Artist) async {
         guard !isFollowing(artist.amId) else { return }
         artists.insert(artist, at: 0)
@@ -163,6 +163,28 @@ final class LibraryStore {
         artists.insert(artist, at: 0)
     }
 
+    // Unfollows the artist (the artist page or a menu): gone from the library at once, with Undo.
+    // Their pin goes too, and comes back with Undo. Put back if the server couldn't unfollow.
+    func unfollow(_ artist: Artist) async {
+        let index = artists.firstIndex { $0.amId == artist.amId }
+        artists.removeAll { $0.amId == artist.amId }
+        do {
+            try await API.call("DELETE", "/api/v1/artists/follow/\(artist.amId)")
+            let pinId = LibraryItem.id(artist)
+            let wasPinned = pins.contains(pinId)
+            if wasPinned { setPin(pinId, false) }
+            toaster.show("Unfollowed \(artist.title)", seconds: 3.2) { [weak self] in
+                Task {
+                    await self?.follow(artist)
+                    if wasPinned, self?.isFollowing(artist.amId) == true { self?.setPin(pinId, true) }
+                }
+            }
+        } catch {
+            if !isFollowing(artist.amId) { artists.insert(artist, at: min(index ?? 0, artists.count)) }
+            toaster.show("Couldn’t unfollow \(artist.title). Try again.")
+        }
+    }
+
     func togglePin(_ item: LibraryItem) {
         togglePin(id: item.id)
     }
@@ -180,6 +202,12 @@ final class LibraryStore {
             pins.insert(id)
             toaster.show("Pinned to the top", seconds: 3.2)
         }
+        UserDefaults.standard.set(Array(pins), forKey: pinsKey)
+    }
+
+    // Pins or unpins without a notice (unfollowing, and its Undo).
+    private func setPin(_ id: String, _ on: Bool) {
+        if on { pins.insert(id) } else { pins.remove(id) }
         UserDefaults.standard.set(Array(pins), forKey: pinsKey)
     }
 

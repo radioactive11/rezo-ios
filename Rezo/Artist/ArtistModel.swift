@@ -75,6 +75,13 @@ final class ArtistModel {
         following = false
     }
 
+    // Unfollowed from the page. The library asks the server, and shows them as followed again if
+    // that fails or you tap Undo (the page counts the library's follows too).
+    func unfollowed() {
+        following = false
+        followError = nil
+    }
+
     // The songs of a release, to play it (GET /api/v1/albums/tracks).
     func tracks(of release: Release) async throws -> [Track] {
         let album: AlbumWithTracks = try await API.get(

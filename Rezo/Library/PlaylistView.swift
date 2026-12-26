@@ -268,7 +268,7 @@ struct PlaylistView: View {
                 if fromHere {
                     player.toggle()
                 } else if !view.isEmpty {
-                    player.play(view.map(\.track), at: 0, from: model.title)
+                    player.play(view.map(\.track), at: 0, from: model.title, source: model.source)
                 }
             } label: {
                 Label(playingHere ? "Pause" : "Play", systemImage: playingHere ? "pause.fill" : "play.fill")
@@ -284,7 +284,7 @@ struct PlaylistView: View {
                 Haptics.tap()
                 guard !view.isEmpty else { return }
                 if !player.queue.shuffle { player.toggleShuffle() }
-                player.play(view.map(\.track).shuffled(), at: 0, from: model.title)
+                player.play(view.map(\.track).shuffled(), at: 0, from: model.title, source: model.source)
             } label: {
                 Label("Shuffle", systemImage: "shuffle")
                     .font(.system(size: 16, weight: .bold))
@@ -381,7 +381,7 @@ struct PlaylistView: View {
                         divider: index < view.count - 1,
                         play: {
                             Haptics.tap()
-                            player.play(view.map(\.track), at: index, from: model.title)
+                            player.play(view.map(\.track), at: index, from: model.title, source: model.source)
                         },
                         unlike: { unlike(song) },
                         more: { sheet = .song(song) },

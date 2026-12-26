@@ -8,21 +8,91 @@
 
 /* Begin PBXBuildFile section */
 		6DC52BD976E99E84EF0EB5FE /* ClerkKit in Frameworks */ = {isa = PBXBuildFile; productRef = 1F2298813A9D4A5110D8E15B /* ClerkKit */; };
+		A1B2C3D4E5F60718293A4B02 /* RezoWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B01 /* RezoWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		A1B2C3D4E5F60718293A4B0D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = C12ACA13688986E3109D2F8B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A1B2C3D4E5F60718293A4B07;
+			remoteInfo = RezoWidgets;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A1B2C3D4E5F60718293A4B0B /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A1B2C3D4E5F60718293A4B02 /* RezoWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		A1B2C3D4E5F60718293A4B01 /* RezoWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = RezoWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		C8D5A00FFB78A6C3A8E90599 /* Rezo.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Rezo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		A1B2C3D4E5F60718293A4B05 /* Exceptions for "RezoWidgets" folder in "RezoWidgets" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = A1B2C3D4E5F60718293A4B07 /* RezoWidgets */;
+		};
+		A1B2C3D4E5F60718293A4B06 /* Exceptions for "Rezo" folder in "RezoWidgets" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				API/Models.swift,
+				AppConfig.swift,
+				Artist/Release.swift,
+				"Fonts/Geist-Latin.woff2",
+				Theme/Palette.swift,
+			);
+			target = A1B2C3D4E5F60718293A4B07 /* RezoWidgets */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		27F705CA91D57A9928A51A3F /* Rezo */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				A1B2C3D4E5F60718293A4B06 /* Exceptions for "Rezo" folder in "RezoWidgets" target */,
+			);
 			path = Rezo;
+			sourceTree = "<group>";
+		};
+		A1B2C3D4E5F60718293A4B03 /* RezoWidgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				A1B2C3D4E5F60718293A4B05 /* Exceptions for "RezoWidgets" folder in "RezoWidgets" target */,
+			);
+			path = RezoWidgets;
+			sourceTree = "<group>";
+		};
+		A1B2C3D4E5F60718293A4B04 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		A1B2C3D4E5F60718293A4B0A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		DAA8CD56ADB4D4B1E61E6A69 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -38,6 +108,8 @@
 			isa = PBXGroup;
 			children = (
 				27F705CA91D57A9928A51A3F /* Rezo */,
+				A1B2C3D4E5F60718293A4B03 /* RezoWidgets */,
+				A1B2C3D4E5F60718293A4B04 /* Shared */,
 				D24DB9090DA7EF8263803114 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -46,6 +118,7 @@
 			isa = PBXGroup;
 			children = (
 				C8D5A00FFB78A6C3A8E90599 /* Rezo.app */,
+				A1B2C3D4E5F60718293A4B01 /* RezoWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -53,6 +126,27 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		A1B2C3D4E5F60718293A4B07 /* RezoWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1B2C3D4E5F60718293A4B0E /* Build configuration list for PBXNativeTarget "RezoWidgets" */;
+			buildPhases = (
+				A1B2C3D4E5F60718293A4B08 /* Sources */,
+				A1B2C3D4E5F60718293A4B09 /* Resources */,
+				A1B2C3D4E5F60718293A4B0A /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A1B2C3D4E5F60718293A4B03 /* RezoWidgets */,
+				A1B2C3D4E5F60718293A4B04 /* Shared */,
+			);
+			name = RezoWidgets;
+			productName = RezoWidgets;
+			productReference = A1B2C3D4E5F60718293A4B01 /* RezoWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		D82FB65E454CEC805E0B2C93 /* Rezo */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 241EABF0FDCF35F83893ADEC /* Build configuration list for PBXNativeTarget "Rezo" */;
@@ -60,13 +154,16 @@
 				EA89C107C8E1191A130B0358 /* Sources */,
 				7545E4E17F6C2F18D85D7C04 /* Resources */,
 				DAA8CD56ADB4D4B1E61E6A69 /* Frameworks */,
+				A1B2C3D4E5F60718293A4B0B /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A1B2C3D4E5F60718293A4B0C /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				27F705CA91D57A9928A51A3F /* Rezo */,
+				A1B2C3D4E5F60718293A4B04 /* Shared */,
 			);
 			name = Rezo;
 			packageProductDependencies = (
@@ -85,6 +182,10 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 2610;
 				TargetAttributes = {
+					A1B2C3D4E5F60718293A4B07 = {
+						DevelopmentTeam = 9C6WQ2ST96;
+						ProvisioningStyle = Automatic;
+					};
 					D82FB65E454CEC805E0B2C93 = {
 						DevelopmentTeam = 9C6WQ2ST96;
 						ProvisioningStyle = Automatic;
@@ -109,6 +210,7 @@
 			projectRoot = "";
 			targets = (
 				D82FB65E454CEC805E0B2C93 /* Rezo */,
+				A1B2C3D4E5F60718293A4B07 /* RezoWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -121,9 +223,23 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A1B2C3D4E5F60718293A4B09 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		A1B2C3D4E5F60718293A4B08 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		EA89C107C8E1191A130B0358 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -132,6 +248,14 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A1B2C3D4E5F60718293A4B0C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A1B2C3D4E5F60718293A4B07 /* RezoWidgets */;
+			targetProxy = A1B2C3D4E5F60718293A4B0D /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		070DEA5050CA1E260CC3AB5E /* Release */ = {
@@ -183,6 +307,7 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				REZO_BUNDLE_ID = com.radioactive11.rezo;
 				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
@@ -246,6 +371,7 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				REZO_BUNDLE_ID = com.radioactive11.rezo;
 				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -258,6 +384,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Rezo.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -277,7 +404,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.radioactive11.rezo;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(REZO_BUNDLE_ID)";
 				PRODUCT_NAME = Rezo;
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -295,6 +422,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Rezo.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -314,12 +442,72 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.radioactive11.rezo;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(REZO_BUNDLE_ID)";
 				PRODUCT_NAME = Rezo;
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		A1B2C3D4E5F60718293A4B0F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = RezoWidgets/RezoWidgets.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 9C6WQ2ST96;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = RezoWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Rezo;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(REZO_BUNDLE_ID).widgets";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		A1B2C3D4E5F60718293A4B10 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = RezoWidgets/RezoWidgets.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 9C6WQ2ST96;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = RezoWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Rezo;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(REZO_BUNDLE_ID).widgets";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
@@ -335,6 +523,15 @@
 			buildConfigurations = (
 				298873E11C99938CFCA1761C /* Debug */,
 				526B0C330DF9F6ECFF44D1CE /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		A1B2C3D4E5F60718293A4B0E /* Build configuration list for PBXNativeTarget "RezoWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A1B2C3D4E5F60718293A4B0F /* Debug */,
+				A1B2C3D4E5F60718293A4B10 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

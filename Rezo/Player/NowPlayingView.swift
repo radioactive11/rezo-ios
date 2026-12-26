@@ -61,9 +61,9 @@ struct NowPlayingView: View {
         .sheet(isPresented: $showingQueue) {
             QueueSheet()
         }
-        // The mini player's Lyrics.
-        .onAppear {
-            if router.lyricsRequested {
+        // The mini player's Lyrics, or the Lyric widget (which can ask while this is showing).
+        .onChange(of: router.lyricsRequested, initial: true) { _, requested in
+            if requested {
                 router.lyricsRequested = false
                 lyricsOn = true
             }

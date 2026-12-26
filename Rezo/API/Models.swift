@@ -230,20 +230,12 @@ nonisolated struct Genre: Decodable, Identifiable, Hashable {
     let image: String?
 }
 
-// A song in Home's lists, whichever list it came from, with its place in that list.
-nonisolated struct RankedSong: Identifiable {
-    let track: Track
-    let rank: Int
-
-    var id: String { track.id }
-}
-
 // Cover and artist images at a given size. Rezo media links (content.rezonance.in/i/<code>) take
 // the size on the end; Apple's artwork links have it in the file name ("…/500x500bb.jpg"). Other
 // links are used as they are. Same rules as rezo-web's artworkAt.
-enum Artwork {
-    private static let mediaLink = try! Regex(#"^(https://content\.rezonance\.in/i/[\w-]+)(?:/\d+)?$"#)
-    private static let appleLink = try! Regex(#"^(https://[^/]*mzstatic\.com/.+/)\d+x\d+(bb\.(?:jpg|jpeg|png|webp))$"#)
+nonisolated enum Artwork {
+    nonisolated(unsafe) private static let mediaLink = try! Regex(#"^(https://content\.rezonance\.in/i/[\w-]+)(?:/\d+)?$"#)
+    nonisolated(unsafe) private static let appleLink = try! Regex(#"^(https://[^/]*mzstatic\.com/.+/)\d+x\d+(bb\.(?:jpg|jpeg|png|webp))$"#)
         .ignoresCase()
 
     static func url(_ link: String?, pixels: Int) -> URL? {

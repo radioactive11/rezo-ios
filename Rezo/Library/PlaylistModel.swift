@@ -61,6 +61,9 @@ final class PlaylistModel {
         return playlist.isLiked ? "Liked songs" : playlist.title
     }
 
+    // What its songs play from.
+    var source: PlaySource { .playlist(id, title: title, image: covers.first) }
+
     var isLiked: Bool { playlist?.isLiked == true }
     var isMine: Bool { playlist?.isMine == true }
     // Owners and members can add, remove and reorder songs (Liked songs can't be reordered).

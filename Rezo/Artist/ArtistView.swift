@@ -167,7 +167,7 @@ private struct ArtistHero: View {
                 if fromHere {
                     player.toggle()
                 } else if !songs.isEmpty {
-                    player.play(songs, at: 0, from: "Top songs · \(model.name)")
+                    player.play(songs, at: 0, from: "Top songs · \(model.name)", source: model.source)
                 }
             } label: {
                 Image(systemName: playingHere ? "pause.fill" : "play.fill")
@@ -187,7 +187,7 @@ private struct ArtistHero: View {
                 guard !songs.isEmpty else { return }
                 // The top songs in random order, with shuffle left on.
                 if !player.queue.shuffle { player.toggleShuffle() }
-                player.play(songs.shuffled(), at: 0, from: "Top songs · \(model.name)")
+                player.play(songs.shuffled(), at: 0, from: "Top songs · \(model.name)", source: model.source)
             } label: {
                 Image(systemName: "shuffle")
                     .font(.system(size: 17, weight: .semibold))

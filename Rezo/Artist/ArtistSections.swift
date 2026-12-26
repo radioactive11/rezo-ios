@@ -74,7 +74,7 @@ struct PopularSection: View {
                 ForEach(Array((all ? songs : Array(songs.prefix(Self.shown))).enumerated()), id: \.element.id) { i, song in
                     PopularRow(rank: i + 1, track: song, current: song.id == player.track?.id, playing: player.isPlaying) {
                         Haptics.tap()
-                        player.play(songs, at: i, from: "Top songs · \(model.name)")
+                        player.play(songs, at: i, from: "Top songs · \(model.name)", source: model.source)
                     }
                 }
             }
@@ -226,7 +226,7 @@ struct LatestReleaseCard: View {
             if tracks.isEmpty {
                 toaster.show("This release has no songs to play yet")
             } else {
-                player.play(tracks, at: 0, from: release.title)
+                player.play(tracks, at: 0, from: release.title, source: .album(release.id, title: release.title, image: release.image))
             }
         } catch {
             toaster.show("Couldn’t play this release right now")

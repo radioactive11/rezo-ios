@@ -1,7 +1,7 @@
 import Foundation
 
 // App-wide settings.
-enum AppConfig {
+nonisolated enum AppConfig {
     // Clerk's publishable key for the live instance (clerk.rezonance.in), the one live rezonance.in
     // uses. Publishable keys are public (the website sends its key to every browser), so it's safe
     // to ship in the app.

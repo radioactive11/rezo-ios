@@ -28,6 +28,8 @@
 - **Artist and album pages:** top songs, albums and similar artists.
 - **Keeps playing:** when your queue ends, Rezo plays similar music.
 - **Lock screen:** moving album covers, and the album art on the Always On screen.
+- **Widgets:** what's playing, its lyrics line by line, trending albums, new releases from your artists
+  and what you played lately, on the Home Screen and the Lock Screen.
 - **Long-press anything** for quick actions.
 
 ## Install it (no App Store needed)
@@ -61,6 +63,7 @@ Good to know:
 - A free Apple account can have **3** of these apps on a phone at once, and SideStore is one of
   them.
 - AltStore Classic works too, with the same source.
+- If SideStore or AltStore asks about app extensions while installing, keep them: they're the widgets.
 - Only install Rezo from this repo's Releases page or the source above. A changed copy from
   somewhere else could steal your sign-in.
 
@@ -76,9 +79,12 @@ Issues are welcome for bugs and ideas. Pull requests aren't accepted.
 You need a Mac with Xcode 26.1 or newer.
 
 1. Open `Rezo.xcodeproj`.
-2. Select the **Rezo** target → **Signing & Capabilities**. Pick your own **Team** and change the
-   **Bundle Identifier** to something only you use (for example `com.yourname.rezo`).
-3. Pick your iPhone at the top and press Run.
+2. Select the **Rezo** project (the blue icon) → **Build Settings**, search for `REZO_BUNDLE_ID` and
+   change it to something only you use (for example `com.yourname.rezo`). The app, its widgets and
+   the storage they share all take their names from it.
+3. Select the **Rezo** target → **Signing & Capabilities** and pick your own **Team**. Do the same for
+   the **RezoWidgets** target.
+4. Pick your iPhone at the top and press Run.
 
 To make the install file without signing it: `scripts/build-ipa.sh`. It writes
 `build/ipa/Rezo.ipa`.

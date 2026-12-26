@@ -15,6 +15,9 @@ import UIKit
 // whose buttons control it.
 @Observable
 final class Player {
+    // Shared, because widgets' buttons can start the app in the background, with no screen to own it.
+    static let shared = Player()
+
     enum Status {
         case idle
         case loading
@@ -45,6 +48,9 @@ final class Player {
     // Short messages for the person listening ("That's the end of the list"); the app shows
     // them as toasts.
     @ObservationIgnored var onNotice: (String) -> Void = { _ in }
+    // On while a widget's button is starting a song: it plays at 320 kbps if its hi-res file isn't
+    // made yet, as iOS puts the app back to sleep if there's no music soon.
+    @ObservationIgnored var startsQuickly = false
 
     var track: Track? { queue.nowPlaying?.track }
     var isPlaying: Bool { status == .playing }
@@ -94,7 +100,7 @@ final class Player {
     @ObservationIgnored private var motion: (album: String, arts: [String: AnyObject])?
     @ObservationIgnored private var motionLoading: String?
 
-    init() {
+    private init() {
         similar.onFound = { [weak self] tracks in self?.queue.addSuggestions(tracks) }
         similar.onFinding = { [weak self] on in self?.findingMore = on }
         timeObserver = player.addPeriodicTimeObserver(
@@ -116,9 +122,10 @@ final class Player {
 
     // MARK: - Controls
 
-    // Plays `tracks[index]`, then the rest of the list. `name` says where it's playing from.
+    // Plays `tracks[index]`, then the rest of the list. `name` says where it's playing from, and
+    // `source` what that is, when it's an album, a playlist or an artist's top songs.
     // Tapping the song that's on pauses or resumes it.
-    func play(_ tracks: [Track], at index: Int, from name: String) {
+    func play(_ tracks: [Track], at index: Int, from name: String, source: PlaySource? = nil) {
         guard tracks.indices.contains(index) else { return }
         if track?.id == tracks[index].id {
             toggle()
@@ -126,14 +133,14 @@ final class Player {
         }
         // A new list: what autoplay found for the old one no longer fits.
         similar.reset()
-        play(queue.play(from: tracks, at: index, name: name))
+        play(queue.play(from: tracks, at: index, name: name, source: source))
     }
 
     // How far into the song it is right now, read straight from the audio (smoother than
     // `elapsedSec`, for lyrics that follow along frame by frame).
     func currentTime() -> Double {
         let seconds = player.currentTime().seconds
-        return seconds.isFinite && !fetching ? max(seconds, 0) : elapsedSec
+        return seconds.isFinite && !fetching && player.currentItem != nil ? max(seconds, 0) : elapsedSec
     }
 
     func toggle() {
@@ -147,11 +154,28 @@ final class Player {
     func resume() {
         guard let track else { return }
         if status == .failed || player.currentItem == nil {
-            start(track)
+            // A song brought back by restoreLast() carries on from where it stopped.
+            start(track, at: status == .paused ? elapsedSec : 0)
             return
         }
         activateSession()
         player.play()
+    }
+
+    // After the app was closed: brings back the last song and its queue, paused where it stopped
+    // (a widget is still showing it). Does nothing when there's a song on already.
+    func restoreLast() {
+        guard track == nil, let last = SavedSession.load() else { return }
+        queue = PlayQueue(last.queue)
+        elapsedSec = last.elapsedSec
+        durationSec = last.durationSec
+        status = .paused
+        updateNowPlaying()
+    }
+
+    // What restoreLast() will need. Nil with nothing on.
+    var session: SavedSession? {
+        queue.saved.map { SavedSession(queue: $0, elapsedSec: elapsedSec, durationSec: durationSec) }
     }
 
     func pause() {
@@ -170,6 +194,8 @@ final class Player {
     // The song finished: on to the next one. At the very end it goes back to the start of this
     // one, paused, so Play plays it again.
     private func songEnded() {
+        // That was the list's last song.
+        if queue.remaining.isEmpty, queue.repeatMode == .off, let source = queue.contextSource { Recents.finished(source) }
         // The sleep timer said "End of song": it stops here, back at the start of the song.
         if sleepTimer == .endOfSong {
             sleepTimer = nil
@@ -239,10 +265,10 @@ final class Player {
 
     // A whole album or playlist with "Play next", in its own order. With nothing playing, it
     // plays from `name`.
-    func playNext(_ tracks: [Track], from name: String) {
+    func playNext(_ tracks: [Track], from name: String, source: PlaySource? = nil) {
         guard let first = tracks.first else { return }
         guard track != nil else {
-            startList(tracks, shuffled: false, from: name)
+            startList(tracks, shuffled: false, from: name, source: source)
             return
         }
         if tracks.count == 1 { return playNext(first) }
@@ -251,10 +277,10 @@ final class Player {
     }
 
     // A whole album or playlist, last in the user's queue.
-    func addToQueue(_ tracks: [Track], from name: String) {
+    func addToQueue(_ tracks: [Track], from name: String, source: PlaySource? = nil) {
         guard let first = tracks.first else { return }
         guard track != nil else {
-            startList(tracks, shuffled: false, from: name)
+            startList(tracks, shuffled: false, from: name, source: source)
             return
         }
         if tracks.count == 1 { return addToQueue(first) }
@@ -264,12 +290,12 @@ final class Player {
 
     // Play or Shuffle from a menu: the list from its first song (or a random one, with shuffle
     // on), even if that song is the one playing.
-    func startList(_ tracks: [Track], shuffled: Bool, from name: String) {
+    func startList(_ tracks: [Track], shuffled: Bool, from name: String, source: PlaySource? = nil) {
         guard !tracks.isEmpty else { return }
         queue.shuffle = shuffled
         let index = shuffled ? Int.random(in: tracks.indices) : 0
         similar.reset()
-        play(queue.play(from: tracks, at: index, name: name))
+        play(queue.play(from: tracks, at: index, name: name, source: source))
     }
 
     // Song radio for the song that's on: it keeps playing, and `tracks` come after it (instead of
@@ -370,6 +396,9 @@ final class Player {
 
     private func play(_ item: PlayQueue.Item) {
         autoplayRequest += 1
+        if !item.suggested, Recents.played(item.track, in: queue) {
+            WidgetBridge.shared.recentsChanged()
+        }
         start(item.track)
     }
 
@@ -438,8 +467,8 @@ final class Player {
 
     // MARK: - Loading
 
-    // Loads and plays `track` from the start.
-    private func start(_ track: Track) {
+    // Loads and plays `track`, from the start unless told otherwise.
+    private func start(_ track: Track, at seconds: Double = 0) {
         request += 1
         let request = request
         player.pause()
@@ -450,7 +479,7 @@ final class Player {
         error = nil
         onPreview = false
         quality = nil
-        elapsedSec = 0
+        elapsedSec = seconds
         durationSec = track.durationSec ?? 0
         status = .loading
         fetching = true
@@ -474,7 +503,7 @@ final class Player {
             if let link {
                 stream = (track.id, link.quality, 0)
                 fallback = track.previewURL
-                load(link.url, quality: link.quality, at: 0)
+                load(link.url, quality: link.quality, at: seconds)
             } else if let preview = track.previewURL {
                 onPreview = true
                 load(preview, quality: nil, at: 0)
@@ -490,7 +519,7 @@ final class Player {
     // link. It stops waiting if a request fails, and gives nil when a newer song took over.
     private func hiResLink(for amId: String, request: Int) async -> StreamLink? {
         let clock = ContinuousClock()
-        let deadline = clock.now + Self.hiResWait
+        let deadline = clock.now + (startsQuickly ? .zero : Self.hiResWait)
         var standard: StreamLink?
         while true {
             guard let link = try? await API.streamURL(for: amId, quality: .hiRes) else { return standard }
@@ -617,7 +646,8 @@ final class Player {
     // MARK: - Following the audio
 
     private func tick(_ time: CMTime) {
-        if time.seconds.isFinite, !fetching {
+        // With nothing loaded there's no time to follow (restoreLast() has set where it stopped).
+        if time.seconds.isFinite, !fetching, player.currentItem != nil {
             elapsedSec = max(time.seconds, 0)
         }
         if let length = player.currentItem?.duration.seconds, length.isFinite, length > 0, abs(length - durationSec) > 0.5 {
@@ -662,6 +692,7 @@ final class Player {
     // MARK: - Lock screen
 
     private func updateNowPlaying() {
+        WidgetBridge.shared.playerChanged()
         guard let track else {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             return

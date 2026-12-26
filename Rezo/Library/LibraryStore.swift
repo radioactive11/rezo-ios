@@ -15,8 +15,10 @@ final class LibraryStore {
 
     private(set) var phase = Phase.loading
     private(set) var playlists: [Playlist] = []
-    // Newest follow first.
-    private(set) var artists: [Artist] = []
+    // Newest follow first. The New release widget looks out for their releases.
+    private(set) var artists: [Artist] = [] {
+        didSet { WidgetBridge.shared.followsChanged(artists) }
+    }
     // Who's in each shared playlist, by playlist id.
     private(set) var members: [String: PlaylistMembers] = [:]
     // Pinned items' ids (LibraryItem.id).

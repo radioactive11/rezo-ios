@@ -33,6 +33,8 @@ final class ArtistModel {
     }
 
     var name: String { artist.value?.title ?? "" }
+    // What their top songs play from.
+    var source: PlaySource { .artist(id, name: name, image: artist.value?.image) }
 
     // The hero's still: the artist's photo, else the wide background image, else the latest cover.
     var photoURL: URL? {

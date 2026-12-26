@@ -224,16 +224,17 @@ struct ItemMenu: View {
     // artist. (No Add to library: the server doesn't save albums.)
     private func albumMenu(_ album: MenuAlbum) -> MenuContent {
         let source = SongSource.album(album.id)
+        let list = PlaySource.album(album.id, title: album.title, image: album.image)
         return MenuContent(
             palette: [
                 MenuAction(id: "shuffle", label: "Shuffle", icon: "shuffle", kind: .run {
-                    withSongs(source) { player.startList($0, shuffled: true, from: album.title) }
+                    withSongs(source) { player.startList($0, shuffled: true, from: album.title, source: list) }
                 }),
                 MenuAction(id: "next", label: "Play next", icon: "text.line.first.and.arrowtriangle.forward", kind: .run {
-                    withSongs(source) { player.playNext($0, from: album.title) }
+                    withSongs(source) { player.playNext($0, from: album.title, source: list) }
                 }),
                 MenuAction(id: "queue", label: "Add to queue", short: "Queue", icon: "text.line.last.and.arrowtriangle.forward", kind: .run {
-                    withSongs(source) { player.addToQueue($0, from: album.title) }
+                    withSongs(source) { player.addToQueue($0, from: album.title, source: list) }
                 }),
                 MenuAction(id: "share", label: "Share", icon: "square.and.arrow.up", kind: .share(
                     album.shareURL,
@@ -258,11 +259,12 @@ struct ItemMenu: View {
     private func artistMenu(_ artist: Artist) -> MenuContent {
         let source = SongSource.artist(artist.amId)
         let name = "Top songs · \(artist.title)"
+        let list = PlaySource.artist(artist.amId, name: artist.title, image: artist.image)
         let play = MenuAction(id: "play", label: "Play", icon: "play.fill", kind: .run {
-            withSongs(source) { player.startList($0, shuffled: false, from: name) }
+            withSongs(source) { player.startList($0, shuffled: false, from: name, source: list) }
         })
         let shuffle = MenuAction(id: "shuffle", label: "Shuffle", icon: "shuffle", kind: .run {
-            withSongs(source) { player.startList($0, shuffled: true, from: name) }
+            withSongs(source) { player.startList($0, shuffled: true, from: name, source: list) }
         })
         let share = MenuAction(id: "share", label: "Share", icon: "square.and.arrow.up", kind: .share(artist.shareURL, subject: artist.title, message: nil))
         let radio = MenuAction(id: "radio", label: "Start artist radio", short: "Radio", icon: "dot.radiowaves.left.and.right", kind: .run {
@@ -294,20 +296,21 @@ struct ItemMenu: View {
     private func playlistMenu(_ playlist: Playlist) -> MenuContent {
         let source = SongSource.playlist(playlist.id)
         let name = playlist.isLiked ? "Liked songs" : playlist.title
+        let list = PlaySource.playlist(playlist.id, title: name, image: playlist.coverImages.first)
         let mine = playlist.isMine && !playlist.isLiked
         let pinned = library.isPinned(playlist)
 
         let play = MenuAction(id: "play", label: "Play", icon: "play.fill", kind: .run {
-            withSongs(source) { player.startList($0, shuffled: false, from: name) }
+            withSongs(source) { player.startList($0, shuffled: false, from: name, source: list) }
         })
         let shuffle = MenuAction(id: "shuffle", label: "Shuffle", icon: "shuffle", kind: .run {
-            withSongs(source) { player.startList($0, shuffled: true, from: name) }
+            withSongs(source) { player.startList($0, shuffled: true, from: name, source: list) }
         })
         let next = MenuAction(id: "next", label: "Play next", icon: "text.line.first.and.arrowtriangle.forward", kind: .run {
-            withSongs(source) { player.playNext($0, from: name) }
+            withSongs(source) { player.playNext($0, from: name, source: list) }
         })
         let queue = MenuAction(id: "queue", label: "Add to queue", short: "Queue", icon: "text.line.last.and.arrowtriangle.forward", kind: .run {
-            withSongs(source) { player.addToQueue($0, from: name) }
+            withSongs(source) { player.addToQueue($0, from: name, source: list) }
         })
         let share = playlist.inviteURL.map { url in
             MenuAction(id: "share", label: "Share", icon: "square.and.arrow.up", kind: .share(url, subject: playlist.title, message: "Join “\(playlist.title)” on Rezo"))

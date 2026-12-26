@@ -17,6 +17,7 @@ struct RezoApp: App {
                 callbackUrlScheme: AppConfig.signInReturnScheme
             ))
         )
+        WidgetControls.install()
     }
 
     var body: some Scene {

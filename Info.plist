@@ -24,6 +24,9 @@
 			</array>
 		</dict>
 	</array>
+	<!-- The storage the app shares with its widgets (see SharedStore.swift). -->
+	<key>RezoAppGroup</key>
+	<string>group.$(REZO_BUNDLE_ID)</string>
 	<!-- Shown when Save image first asks to add a lyric card to Photos (add only, no reading). -->
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Rezo saves the lyric cards you make to your photos.</string>

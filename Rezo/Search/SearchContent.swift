@@ -260,7 +260,8 @@ private struct SearchResultsView: View {
                 if tracks.isEmpty {
                     toaster.show(songs == nil ? "Couldn’t play that right now" : "No songs from \(artist.title) to play yet")
                 } else {
-                    player.play(tracks, at: 0, from: "Top songs · \(artist.title)")
+                    let source = PlaySource.artist(artist.amId, name: artist.title, image: artist.image)
+                    player.play(tracks, at: 0, from: "Top songs · \(artist.title)", source: source)
                 }
             }
         case .album(let album):
@@ -270,7 +271,8 @@ private struct SearchResultsView: View {
                     if tracks.isEmpty {
                         toaster.show("\(album.title) can’t be played yet")
                     } else {
-                        player.play(tracks, at: 0, from: Release.plainTitle(album.title))
+                        let title = Release.plainTitle(album.title)
+                        player.play(tracks, at: 0, from: title, source: .album(album.amId, title: title, image: album.image))
                     }
                 } catch {
                     toaster.show("Couldn’t play that right now")

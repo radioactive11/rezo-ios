@@ -36,7 +36,7 @@ def app_folder(names):
 
 
 def entitlements(ipa, app, info):
-    """The permissions signed into the app (none for Rezo today)."""
+    """The permissions signed into the app (the storage it shares with its widgets)."""
     binary = f"{app}/{info['CFBundleExecutable']}"
     with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(ipa) as z:
         path = z.extract(binary, tmp)

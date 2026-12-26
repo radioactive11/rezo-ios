@@ -26,11 +26,21 @@ mkdir -p "$out/Payload"
 cp -R "$derived/Build/Products/Release-iphoneos/Rezo.app" "$out/Payload/"
 app="$out/Payload/Rezo.app"
 
-# A stand-in signature (no certificate, no extra permissions). The installer replaces it with a
-# real one. Anything bundled inside the app is signed before the app itself.
-find "$app" -mindepth 1 -depth \( -name '*.framework' -o -name '*.appex' -o -name '*.dylib' \) \
+# A stand-in signature (no certificate). The installer replaces it with a real one. Anything bundled
+# inside the app is signed before the app itself.
+find "$app" -mindepth 1 -depth \( -name '*.framework' -o -name '*.dylib' \) \
   -exec codesign --force --sign - --timestamp=none {} \;
-codesign --force --sign - --timestamp=none "$app"
+
+# The app and its widgets ask for one permission: the storage they share (an App Group). The
+# installer reads it from this signature, and sets the group up on the person's own account.
+group=$(plutil -extract RezoAppGroup raw "$app/Info.plist")
+permissions="$out/permissions.plist"
+plutil -create xml1 "$permissions"
+plutil -insert 'com\.apple\.security\.application-groups' -json "[\"$group\"]" "$permissions"
+for part in "$app"/PlugIns/*.appex "$app"; do
+  codesign --force --sign - --timestamp=none --entitlements "$permissions" "$part"
+done
+rm "$permissions"
 
 (cd "$out" && zip -qry Rezo.ipa Payload)
 rm -rf "$out/Payload"

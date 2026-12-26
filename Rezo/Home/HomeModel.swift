@@ -125,3 +125,11 @@ final class HomeModel {
         selectedArtist = nil
     }
 }
+
+// A song in Home's lists, whichever list it came from, with its place in that list.
+nonisolated struct RankedSong: Identifiable {
+    let track: Track
+    let rank: Int
+
+    var id: String { track.id }
+}

@@ -111,7 +111,7 @@ struct AlbumView: View {
                 if fromHere {
                     player.toggle()
                 } else if !tracks.isEmpty {
-                    player.play(tracks, at: 0, from: model.title)
+                    player.play(tracks, at: 0, from: model.title, source: model.source)
                 }
             } label: {
                 Label(playingHere ? "Pause" : "Play", systemImage: playingHere ? "pause.fill" : "play.fill")
@@ -126,7 +126,7 @@ struct AlbumView: View {
                 Haptics.tap()
                 guard !tracks.isEmpty else { return }
                 if !player.queue.shuffle { player.toggleShuffle() }
-                player.play(tracks.shuffled(), at: 0, from: model.title)
+                player.play(tracks.shuffled(), at: 0, from: model.title, source: model.source)
             } label: {
                 Label("Shuffle", systemImage: "shuffle")
                     .font(.body.weight(.bold))
@@ -278,7 +278,7 @@ private struct AlbumSongs: View {
                         divider: !last
                     ) {
                         Haptics.tap()
-                        player.play(model.tracks, at: index, from: model.title)
+                        player.play(model.tracks, at: index, from: model.title, source: model.source)
                     }
                 }
             }

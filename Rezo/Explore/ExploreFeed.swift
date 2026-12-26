@@ -191,7 +191,8 @@ private struct AlbumsChart: View {
                     if tracks.isEmpty {
                         toaster.show("\(top.name) can’t be played yet")
                     } else {
-                        player.play(tracks, at: 0, from: Release.plainTitle(top.name))
+                        let title = Release.plainTitle(top.name)
+                        player.play(tracks, at: 0, from: title, source: .album(top.amId, title: title, image: top.image))
                     }
                 } catch {
                     toaster.show("Couldn’t play that right now")

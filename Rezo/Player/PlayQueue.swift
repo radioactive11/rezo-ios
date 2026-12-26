@@ -46,6 +46,8 @@ nonisolated struct PlayQueue {
     // Where the songs come from ("Top 100: Global", "Top songs · SZA"…), the whole list (so
     // repeat can start it over) and what's left of it.
     private(set) var contextName = ""
+    // What that list is, when it's an album, a playlist or an artist's top songs.
+    private(set) var contextSource: PlaySource?
     private(set) var contextTracks: [Track] = []
     private(set) var remaining: [Item] = []
     // "Autoplay · similar songs": they play once the list is done.
@@ -65,11 +67,12 @@ nonisolated struct PlayQueue {
     }
 
     // Plays `tracks[index]`; the songs after it come next. The user's own queue is kept.
-    mutating func play(from tracks: [Track], at index: Int, name: String) -> Item {
+    mutating func play(from tracks: [Track], at index: Int, name: String, source: PlaySource? = nil) -> Item {
         pushHistory()
         let item = Item(track: tracks[index])
         nowPlaying = item
         contextName = name
+        contextSource = source
         contextTracks = tracks
         remaining = tracks[(index + 1)...].map { Item(track: $0) }
         // Found for the old list.
@@ -252,6 +255,7 @@ nonisolated struct PlayQueue {
     // songs, found for the old list, are dropped.
     mutating func continueWith(_ tracks: [Track], name: String) {
         contextName = name
+        contextSource = nil
         contextTracks = tracks
         remaining = tracks.map { Item(track: $0) }
         suggested = []
@@ -285,6 +289,49 @@ nonisolated struct PlayQueue {
         if keepsGoing { suggested = [] }
     }
 
+    // The song that's on and what comes after it, to carry on from once the app has been closed.
+    // Autoplay's songs are left out: it finds new ones.
+    struct Saved: Codable {
+        let nowPlaying: Track
+        let upNext: [Track]
+        let remaining: [Track]
+        let contextName: String
+        let contextSource: PlaySource?
+        let contextTracks: [Track]
+        let shuffle: Bool
+    }
+
+    var saved: Saved? {
+        guard let nowPlaying else { return nil }
+        return Saved(
+            nowPlaying: nowPlaying.track,
+            upNext: upNext.map(\.track),
+            remaining: remaining.map(\.track),
+            contextName: contextName,
+            contextSource: contextSource,
+            contextTracks: contextTracks,
+            shuffle: shuffle
+        )
+    }
+
+    init() {}
+
+    init(_ saved: Saved) {
+        // Stream links that came with the songs have run out by now; each song gets a new one.
+        func renewed(_ track: Track) -> Track {
+            var track = track
+            track.streamURL = nil
+            return track
+        }
+        nowPlaying = Item(track: renewed(saved.nowPlaying))
+        upNext = saved.upNext.map { Item(track: renewed($0)) }
+        remaining = saved.remaining.map { Item(track: renewed($0)) }
+        contextName = saved.contextName
+        contextSource = saved.contextSource
+        contextTracks = saved.contextTracks.map(renewed)
+        shuffle = saved.shuffle
+    }
+
     // Everything, forgotten (on log out).
     mutating func clear() {
         self = PlayQueue()
@@ -293,6 +340,7 @@ nonisolated struct PlayQueue {
     // Autoplay has taken over: there's no list any more.
     private mutating func leaveList() {
         contextName = ""
+        contextSource = nil
         contextTracks = []
         remaining = []
     }

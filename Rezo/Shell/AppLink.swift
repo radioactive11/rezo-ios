@@ -10,6 +10,8 @@ import Observation
 //   rezo://playlist/{id}  the playlist
 //   rezo://track/{id}     the song's album, as the web's /track/{id} does
 //   rezo://join/{code}    joins a shared playlist, then opens it
+//   rezo://nowplaying     Now Playing, and rezo://lyrics the same with its lyrics on: the widgets'
+//                         own links, for the song they show
 // Anything else (rezo:// on its own, a page the app doesn't have) just opens the app. Sign-in's
 // return address, rezo://callback, never gets here: the sign-in window takes it.
 enum AppLink: Equatable {
@@ -18,11 +20,18 @@ enum AppLink: Equatable {
     case playlist(String)
     case track(String)
     case join(String)
+    case nowPlaying
+    case lyrics
 
     init?(_ url: URL) {
         guard url.scheme?.lowercased() == AppConfig.linkScheme else { return nil }
         // In rezo://album/123, "album" is the host and "/123" the path. Anything after ? is ignored.
         let parts = ([url.host() ?? ""] + url.pathComponents).filter { !$0.isEmpty && $0 != "/" }
+        switch parts.first {
+        case "nowplaying": self = .nowPlaying; return
+        case "lyrics": self = .lyrics; return
+        default: break
+        }
         guard parts.count >= 2 else { return nil }
         let id = parts[1]
         switch parts[0] {
@@ -64,6 +73,11 @@ enum AppLink: Equatable {
             } catch {
                 toaster.show("Couldn’t join right now. Try again.")
             }
+        case .nowPlaying, .lyrics:
+            // The app may have been closed since that song played.
+            Player.shared.restoreLast()
+            guard Player.shared.track != nil else { return }
+            if self == .lyrics { router.openLyrics() } else { router.openNowPlaying() }
         }
     }
 

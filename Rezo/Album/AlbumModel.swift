@@ -43,6 +43,8 @@ final class AlbumModel {
 
     // Without Apple's " - EP" / " - Single".
     var title: String { album.value.map { Release.plainTitle($0.title) } ?? "" }
+    // What its songs play from.
+    var source: PlaySource { .album(id, title: title, image: album.value?.image) }
 
     var artistName: String? {
         album.value?.artistName.flatMap { $0.isEmpty ? nil : $0 } ?? artist?.title

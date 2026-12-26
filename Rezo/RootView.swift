@@ -7,6 +7,8 @@ import SwiftUI
 struct RootView: View {
     @Environment(Clerk.self) private var clerk
     @State private var player = Player()
+    // A rezo:// link that opened the app, until the signed-in app opens its page.
+    @State private var links = LinkInbox()
 
     var body: some View {
         ZStack {
@@ -20,6 +22,10 @@ struct RootView: View {
         }
         .animation(.rezo(0.5), value: clerk.user?.id)
         .environment(player)
+        .environment(links)
+        .onOpenURL { url in
+            if let link = AppLink(url) { links.pending = link }
+        }
         .onChange(of: clerk.user?.id) { _, user in
             if user == nil { player.stop() }
         }

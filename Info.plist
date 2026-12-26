@@ -11,6 +11,19 @@
 	     screens, as smooth as scrolling. Without it, iPhone caps them at 60. -->
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<!-- The app's own links, rezo://album/… (see AppLink.swift): the web player's "Open in the app"
+	     uses them. Sign-in's return address (rezo://callback) is on the same scheme. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.radioactive11.rezo</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>rezo</string>
+			</array>
+		</dict>
+	</array>
 	<!-- Shown when Save image first asks to add a lyric card to Photos (add only, no reading). -->
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Rezo saves the lyric cards you make to your photos.</string>

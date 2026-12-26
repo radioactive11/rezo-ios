@@ -20,6 +20,8 @@ struct AppShell: View {
     // What long-press menus open once they close (sheets, confirmations).
     @State private var itemActions = ItemActions()
     @Environment(Clerk.self) private var clerk
+    // rezo:// links (AppLink), opened here once you're in.
+    @Environment(LinkInbox.self) private var links
 
     var body: some View {
         ZStack {
@@ -66,6 +68,12 @@ struct AppShell: View {
             library.use(account: clerk.user?.id)
         }
         .onChange(of: clerk.user?.id) { _, account in library.use(account: account) }
+        // A link that opened the app (or came in on the login screen): its page.
+        .onChange(of: links.pending, initial: true) { _, link in
+            guard let link else { return }
+            links.pending = nil
+            Task { await link.open(router: router, library: library, toaster: toaster) }
+        }
         // Menus need your playlists (Add to playlist) and who you follow from the start.
         .task { await library.load() }
         // Nothing left to show (logged out).

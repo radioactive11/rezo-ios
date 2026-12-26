@@ -11,8 +11,12 @@ enum AppConfig {
     // "<the app's ID>://callback", but every copy installed with SideStore or AltStore gets a
     // different app ID, so the app uses this one fixed address instead. It has to be on the
     // production Clerk instance's "Allowlist for mobile SSO redirect" (Native applications page).
-    static let signInReturnScheme = "rezo"
+    static let signInReturnScheme = linkScheme
     static let signInReturnURL = "\(signInReturnScheme)://callback"
+
+    // The app's own links (rezo://album/…, see AppLink), registered in Info.plist. The web player
+    // offers them as "Open in the app".
+    static let linkScheme = "rezo"
 
     // The live rezo-srv, which accepts sign-ins from that Clerk instance.
     static let apiBaseURL = URL(string: "https://api.rezonance.in")!
